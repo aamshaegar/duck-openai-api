@@ -319,6 +319,11 @@ async function handleBackendMessage(message) {
       stopKeepAlive();
     }
   }
+
+  else if (type === "RELOAD_EXTENSION") {
+    logDiag("Reloading extension runtime via backend request...");
+    chrome.runtime.reload();
+  }
 }
 
 // Listen for messages from content scripts and popup UI
