@@ -7,7 +7,7 @@
 
 const DEFAULT_CONFIG = {
   backendWsUrl: 'ws://127.0.0.1:8787/ws/extension',
-  authSecret: '',
+  authSecret: 'ext-secret-local-dev',
   targetModel: 'gpt-6-luna'
 };
 
