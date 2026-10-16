@@ -468,10 +468,21 @@
     if (!container) return "";
     const cloned = container.cloneNode(true);
 
-    // Remove toolbar buttons, headers, action bars, icons
-    cloned.querySelectorAll('button, [data-message-actions], header, svg, [aria-hidden="true"]').forEach(el => el.remove());
+    // Remove toolbar buttons, headers, action bars, icons, screen reader text, thinking blocks
+    cloned.querySelectorAll(
+      'button, [data-message-actions], header, svg, [aria-hidden="true"], .sr-only, .visually-hidden, [class*="sr-only"], [class*="visually-hidden"], details, summary, [data-testid*="thought"], [data-testid*="thinking"], [class*="thinking"], [class*="thought"]'
+    ).forEach(el => el.remove());
 
-    return (cloned.innerText || cloned.textContent || "").trim();
+    // Prefer inner markdown container if present
+    const markdownBody = cloned.querySelector('[data-testid="message-content"], .markdown, [class*="markdown"], [class*="prose"]');
+    const target = markdownBody || cloned;
+
+    let text = (target.innerText || target.textContent || "").trim();
+
+    // Strip any residual screen reader artifacts like "Duck.ai said"
+    text = text.replace(/^Duck\.ai said\s*:?\s*/i, "").trim();
+
+    return text;
   }
 
   // Observe incremental streaming output and detect completion
