@@ -5,7 +5,8 @@
   "description": "Local OpenAI-compatible API bridge for Duck.ai free GPT-6 Luna model",
   "permissions": [
     "storage",
-    "tabs"
+    "tabs",
+    "scripting"
   ],
   "host_permissions": [
     "https://duck.ai/*",

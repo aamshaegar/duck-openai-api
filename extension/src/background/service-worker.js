@@ -43,6 +43,27 @@ async function findDuckAiTab() {
   return tabs.length > 0 ? tabs[0] : null;
 }
 
+// Ensure content script is running in the tab; if not, dynamically inject it
+async function ensureContentScriptInjected(tabId) {
+  try {
+    const res = await chrome.tabs.sendMessage(tabId, { type: "CHECK_STATUS" });
+    if (res) return true;
+  } catch (e) {
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: tabId },
+        files: ['src/content/duckai-automation.js']
+      });
+      await new Promise(r => setTimeout(r, 200));
+      return true;
+    } catch (injectErr) {
+      console.warn("[DuckBridge] Failed to dynamically inject content script:", injectErr);
+      return false;
+    }
+  }
+  return true;
+}
+
 // Establish authenticated WebSocket connection to the local backend
 async function connectToBackend() {
   if (isConnecting || (websocket && websocket.readyState === WebSocket.OPEN)) {
@@ -127,6 +148,7 @@ async function reportStatusToBackend() {
   state.tabFound = !!tab;
 
   if (tab && tab.id) {
+    await ensureContentScriptInjected(tab.id);
     try {
       const response = await chrome.tabs.sendMessage(tab.id, { type: "CHECK_STATUS" });
       if (response) {
@@ -180,6 +202,7 @@ async function handleBackendMessage(message) {
     }
 
     try {
+      await ensureContentScriptInjected(tab.id);
       await chrome.tabs.sendMessage(tab.id, {
         type: "EXECUTE_JOB",
         payload: { request_id, prompt, model }
@@ -267,5 +290,18 @@ setInterval(async () => {
   await reportStatusToBackend();
 }, 10000);
 
+// Auto-inject into existing Duck.ai tabs on extension install or update
+chrome.runtime.onInstalled.addListener(async () => {
+  const tabs = await chrome.tabs.query({
+    url: ['https://duck.ai/*', 'https://duckduckgo.com/aichat*']
+  });
+  for (const tab of tabs) {
+    if (tab.id) {
+      await ensureContentScriptInjected(tab.id);
+    }
+  }
+});
+
 // Initialize connection on extension start
 connectToBackend();
+
