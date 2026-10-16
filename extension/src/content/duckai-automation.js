@@ -470,7 +470,7 @@
 
     // Remove toolbar buttons, headers, action bars, icons, screen reader text, thinking blocks
     cloned.querySelectorAll(
-      'button, [data-message-actions], header, svg, [aria-hidden="true"], .sr-only, .visually-hidden, [class*="sr-only"], [class*="visually-hidden"], details, summary, [data-testid*="thought"], [data-testid*="thinking"], [class*="thinking"], [class*="thought"]'
+      'button, [data-message-actions], header, svg, [aria-hidden="true"], .sr-only, .visually-hidden, [class*="sr-only"], [class*="visually-hidden"], details, summary, [data-testid*="thought"], [data-testid*="thinking"], [class*="thinking"], [class*="thought"], [aria-label*="think" i], [aria-label*="thought" i]'
     ).forEach(el => el.remove());
 
     // Prefer inner markdown container if present
@@ -481,6 +481,9 @@
 
     // Strip any residual screen reader artifacts like "Duck.ai said"
     text = text.replace(/^Duck\.ai said\s*:?\s*/i, "").trim();
+
+    // Strip leading "Thinking..." or "Thinking1s" reasoning badges from GPT-6 Luna
+    text = text.replace(/^Thinking\s*(\d+\s*[smh]?\s*)?/i, "").trim();
 
     return text;
   }
