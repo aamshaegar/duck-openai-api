@@ -479,11 +479,13 @@
 
     let text = (target.innerText || target.textContent || "").trim();
 
-    // Strip any residual screen reader artifacts like "Duck.ai said"
-    text = text.replace(/^Duck\.ai said\s*:?\s*/i, "").trim();
-
-    // Strip leading "Thinking..." or "Thinking1s" reasoning badges from GPT-6 Luna
-    text = text.replace(/^Thinking\s*(\d+\s*[smh]?\s*)?/i, "").trim();
+    // Strip any residual header artifacts (model names, thinking badges, durations, screen reader text)
+    const headerPrefixRegex = /^(?:Duck\.ai said|GPT-6 Luna|GPT-6|Luna|Thinking|\d+\s*[smh])\s*:?\s*(\d+\s*[smh]?\s*)?/i;
+    let prevText = "";
+    while (text !== prevText) {
+      prevText = text;
+      text = text.replace(headerPrefixRegex, "").trim();
+    }
 
     return text;
   }
