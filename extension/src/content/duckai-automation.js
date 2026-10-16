@@ -510,6 +510,9 @@
       text = text + "\n```";
     }
 
+    // Deduplicate any repeated code fences like ```python\n```python
+    text = text.replace(/^```([a-z0-9_-]*)\n```\1\n/i, "```$1\n");
+
     return text;
   }
 
