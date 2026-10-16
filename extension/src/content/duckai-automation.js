@@ -575,10 +575,19 @@
 
         onTextUpdate();
 
+        const currentContainer = findLatestResponseContainer() || responseContainer;
+        const currentText = extractResponseText(currentContainer);
+
+        if (seenText.length > 0) {
+          if (currentText.length === lastSentLength) {
+            idleStreak++;
+          } else {
+            idleStreak = 0;
+          }
+        }
+
         const stopBtn = queryFallback(SELECTORS.stopButton);
         const hasVisibleStop = isElementVisible(stopBtn);
-        const activeResp = document.querySelector('div[data-activeresponse="true"], div[data-activeresponse="active"]');
-        const isGenerating = hasVisibleStop || !!activeResp;
         const copyBtn = queryFallback(SELECTORS.copyButton);
         const hasVisibleCopy = isElementVisible(copyBtn);
         const sendBtn = queryFallback(SELECTORS.sendButton);
@@ -586,13 +595,17 @@
 
         // Completion detection:
         // Generation is finished if:
-        // A) A visible Copy button has appeared on the assistant message, OR
-        // B) The visible Stop button is gone AND (Send button is back OR text has been stable for >= 600ms)
-        const isDone = (hasVisibleCopy && seenText.length > 0) ||
-                       (!isGenerating && seenText.length > 0 && (hasVisibleSend || idleStreak >= 3));
+        // 1) Copy button appeared on assistant response, OR
+        // 2) Visible Stop button is gone, Send button is visible, and text is stable (>= 400ms), OR
+        // 3) Text has been completely stable with no new tokens for >= 1.2 seconds (idleStreak >= 6)
+        const isDone = seenText.length > 0 && (
+          hasVisibleCopy ||
+          (!hasVisibleStop && hasVisibleSend && idleStreak >= 2) ||
+          (idleStreak >= 6)
+        );
 
         if (isDone) {
-          logDiag(`Generation completed. Total response length: ${seenText.length} chars. (hasCopy=${hasVisibleCopy}, hasSend=${hasVisibleSend}, idleStreak=${idleStreak})`);
+          logDiag(`Generation completed. Total response length: ${seenText.length} chars. (hasCopy=${hasVisibleCopy}, hasSend=${hasVisibleSend}, stop=${hasVisibleStop}, idleStreak=${idleStreak})`);
           cleanup();
           chrome.runtime.sendMessage({
             type: "JOB_COMPLETE",
@@ -604,12 +617,6 @@
           });
           resolve();
           return;
-        }
-
-        if (!isGenerating && seenText.length > 0) {
-          idleStreak++;
-        } else {
-          idleStreak = 0;
         }
 
         // Safety timeout: 120s max generation time
