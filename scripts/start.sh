@@ -33,5 +33,15 @@ fi
 HOST="${DUCK_BRIDGE_HOST:-127.0.0.1}"
 PORT="${DUCK_BRIDGE_PORT:-8787}"
 
+# If port is already in use, stop previous instance gracefully
+if lsof -Pi :$PORT -sTCP:LISTEN -t >/dev/null 2>&1; then
+    echo "Port $PORT is currently in use. Stopping previous instance..."
+    EXISTING_PIDS=$(lsof -Pi :$PORT -sTCP:LISTEN -t)
+    for p in $EXISTING_PIDS; do
+        kill -TERM "$p" 2>/dev/null || kill -9 "$p" 2>/dev/null || true
+    done
+    sleep 1
+fi
+
 echo "Starting server on http://${HOST}:${PORT}"
 exec uvicorn backend.app.main:app --host "$HOST" --port "$PORT" --log-level info
