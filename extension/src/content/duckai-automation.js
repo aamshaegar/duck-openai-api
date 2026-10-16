@@ -344,9 +344,17 @@
       await ensureModelSelected(targetModel);
 
       // 4. Locate chat input textarea
-      const textarea = queryFallback(SELECTORS.chatTextarea);
+      logDiag("Locating prompt textarea...");
+      let textarea = null;
+      const waitTextareaStart = Date.now();
+      while (Date.now() - waitTextareaStart < 10000) {
+        textarea = queryFallback(SELECTORS.chatTextarea);
+        if (textarea) break;
+        await new Promise(r => setTimeout(r, 200));
+      }
+
       if (!textarea) {
-        throw { code: "duck_ui_changed", message: "Could not find prompt textarea in Duck.ai chat interface." };
+        throw { code: "duck_ui_changed", message: "Could not find prompt textarea in Duck.ai chat interface after 10s." };
       }
 
       // 5. Type serialized prompt

@@ -208,6 +208,11 @@ async def create_chat_completion(
             finish_reason = "stop"
 
             while True:
+                if await request.is_disconnected():
+                    logger.info("Client disconnected during completion for %s, cancelling browser job", request_id)
+                    await extension_channel.cancel_job(request_id)
+                    break
+
                 remaining_timeout = settings.request_timeout_seconds - (time.time() - start_time)
                 if remaining_timeout <= 0:
                     raise RequestTimeoutError()
@@ -215,7 +220,7 @@ async def create_chat_completion(
                 try:
                     event = await asyncio.wait_for(
                         job.stream_queue.get(),
-                        timeout=min(remaining_timeout, 30.0)
+                        timeout=min(remaining_timeout, 2.0)
                     )
                 except asyncio.TimeoutError:
                     if time.time() - start_time >= settings.request_timeout_seconds:

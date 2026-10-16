@@ -50,8 +50,8 @@ async function getConfig() {
 function waitForTabLoaded(tabId, timeoutMs = 10000) {
   return new Promise((resolve) => {
     let timer = null;
-    const listener = (updatedTabId, changeInfo, tab) => {
-      if (updatedTabId === tabId && (changeInfo.status === 'complete' || (tab && tab.status === 'complete'))) {
+    const listener = (updatedTabId, changeInfo) => {
+      if (updatedTabId === tabId && changeInfo.status === 'complete') {
         chrome.tabs.onUpdated.removeListener(listener);
         if (timer) clearTimeout(timer);
         resolve(true);
