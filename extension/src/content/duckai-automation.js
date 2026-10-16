@@ -604,20 +604,20 @@
 
         const stopBtn = queryFallback(SELECTORS.stopButton);
         const hasVisibleStop = isElementVisible(stopBtn);
-        const copyBtn = queryFallback(SELECTORS.copyButton);
+        const copyBtn = queryFallback(SELECTORS.copyButton, currentContainer);
         const hasVisibleCopy = isElementVisible(copyBtn);
         const sendBtn = queryFallback(SELECTORS.sendButton);
         const hasVisibleSend = isElementVisible(sendBtn);
 
         // Completion detection:
-        // Generation is finished if:
-        // 1) Copy button appeared on assistant response, OR
-        // 2) Visible Stop button is gone, Send button is visible, and text is stable (>= 400ms), OR
-        // 3) Text has been completely stable with no new tokens for >= 1.2 seconds (idleStreak >= 6)
-        const isDone = seenText.length > 0 && (
+        // Generation is finished ONLY when visible Stop button is gone AND:
+        // 1) A visible Copy button appeared on the active assistant response, OR
+        // 2) The Send button is back and text has been stable for >= 400ms (idleStreak >= 2), OR
+        // 3) Text has been completely stable with no new tokens for >= 2.0 seconds (idleStreak >= 10)
+        const isDone = seenText.length > 0 && !hasVisibleStop && (
           hasVisibleCopy ||
-          (!hasVisibleStop && hasVisibleSend && idleStreak >= 2) ||
-          (idleStreak >= 6)
+          (hasVisibleSend && idleStreak >= 2) ||
+          (idleStreak >= 10)
         );
 
         if (isDone) {
