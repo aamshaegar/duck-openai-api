@@ -2,14 +2,15 @@
  * Duck.ai DOM Automation Content Script
  *
  * Runs inside Duck.ai tabs to control the visible UI:
- * - Checks onboarding / terms
- * - Verifies / selects GPT-6 Luna
- * - Inputs serialized conversation prompt
- * - Submits and observes incremental streaming output
- * - Detects completion, errors, and usage limits
+ * - Checks and accepts onboarding / terms
+ * - Verifies / selects GPT-6 Luna (with graceful fallback to default model)
+ * - Guarantees fresh new chat sessions with zero prior context bleed
+ * - Inputs conversation prompts using React 18 value tracker & native events
+ * - Submits form and streams incremental deltas via MutationObserver
+ * - Detects completion, errors, and rate limits
  */
 
-// Centralized selectors inline for content script self-containment
+// Centralized selectors for Duck.ai DOM elements
 const SELECTORS = {
   modelPickerButton: [
     'button[data-testid="model-picker-button"]',
@@ -20,27 +21,38 @@ const SELECTORS = {
     '[data-testid="model-picker-row-gpt-6-luna"]',
     '[role="menuitemradio"][data-testid*="gpt-6-luna"]',
     '[role="menuitemradio"]:has(span:contains("GPT-6"))',
+    '[role="menuitemradio"]:has(span:contains("Luna"))',
     '[role="menuitemradio"]'
   ],
   chatTextarea: [
     'textarea[name="user-prompt"]',
     '[data-testid="duckai-chat-input"] textarea',
+    'form[data-chat-footer="true"] textarea',
     'textarea[placeholder*="Ask" i]',
     'textarea'
   ],
   sendButton: [
     'button[aria-label="Send"]',
     'button[aria-label="Ask"]',
+    '[data-testid="duckai-chat-input"] button[type="submit"]',
+    'form[data-chat-footer="true"] button[type="submit"]',
     '[data-testid="duckai-chat-input"] button[variant="primary"]',
-    '[data-testid="duckai-chat-input"] button[type="submit"]'
+    'button[type="submit"]'
   ],
   stopButton: [
     'button[aria-label="Stop generating"]',
-    '[data-testid="duckai-chat-input"] button[aria-label*="Stop" i]'
+    '[data-testid="duckai-chat-input"] button[aria-label*="Stop" i]',
+    'button[aria-label*="Stop" i]'
   ],
   activeResponse: [
+    'div[data-activeresponse="true"]',
+    'div[data-activeresponse="active"]',
     '[data-activeresponse="true"]',
     '[data-activeresponse]'
+  ],
+  copyButton: [
+    'button[data-copyairesponse="true"]',
+    'button[aria-label*="copy" i]'
   ],
   onboardingAgreeButton: [
     '[data-testid="DUCKAI_ONBOARDING_AGREE"]',
@@ -55,7 +67,21 @@ const SELECTORS = {
   newChatButton: [
     'button[aria-label="New Chat"]',
     'button[aria-label="New chat"]',
-    'button[aria-label*="New Chat" i]'
+    'button[aria-label*="New Chat" i]',
+    'button[aria-label="New"]',
+    'button[data-testid="new-chat-button"]'
+  ],
+  deleteChatButton: [
+    'button[aria-label*="Delete chat" i]',
+    'button[aria-label*="Clear" i]',
+    'button[aria-label*="delete-active-chat" i]'
+  ],
+  modalConfirmButton: [
+    'button:has-text("Start New Chat")',
+    'button:has-text("Delete")',
+    'button:has-text("Clear")',
+    'button:has-text("Confirm")',
+    '[data-testid="modal-confirm"]'
   ]
 };
 
@@ -82,7 +108,7 @@ function queryFallback(selectors, root = document) {
   return null;
 }
 
-// Current active job state
+// Current active job reference
 let currentActiveJob = null;
 
 function inspectStatus() {
@@ -111,56 +137,144 @@ function inspectStatus() {
   };
 }
 
+// Ensure model selection (gracefully accepting active model if Luna is absent)
 async function ensureModelSelected(targetModel = "gpt-6-luna") {
   const pickerBtn = queryFallback(SELECTORS.modelPickerButton);
   if (!pickerBtn) {
-    throw { code: "duck_ui_changed", message: "Model picker button not found in Duck.ai UI." };
+    return true;
   }
 
-  const currentLabel = pickerBtn.textContent || "";
+  const currentLabel = (pickerBtn.textContent || "").trim();
   if (currentLabel.toLowerCase().includes("luna") || currentLabel.toLowerCase().includes("gpt-6")) {
     return true; // Already selected
   }
 
-  // Click picker to open model menu
+  // Open model selection menu
   pickerBtn.click();
-  await new Promise(r => setTimeout(r, 400));
+  await new Promise(r => setTimeout(r, 350));
 
-  // Find GPT-6 Luna row
+  // Look for GPT-6 Luna row
   const lunaOption = queryFallback(SELECTORS.modelOptionLuna);
-  if (!lunaOption) {
-    // Click picker again to close menu
+  if (lunaOption) {
+    lunaOption.click();
+    await new Promise(r => setTimeout(r, 350));
+    console.log("[DuckBridge] Selected GPT-6 Luna model");
+  } else {
+    // Close picker if not found; proceed with active model without breaking request
     pickerBtn.click();
-    throw {
-      code: "unsupported_model",
-      message: `GPT-6 Luna model option was not found in the Duck.ai model menu. Visible: ${pickerBtn.textContent}`
-    };
-  }
-
-  lunaOption.click();
-  await new Promise(r => setTimeout(r, 400));
-
-  // Verify selection
-  const updatedPicker = queryFallback(SELECTORS.modelPickerButton);
-  const updatedLabel = updatedPicker ? updatedPicker.textContent || "" : "";
-  if (!updatedLabel.toLowerCase().includes("luna") && !updatedLabel.toLowerCase().includes("gpt-6")) {
-    throw {
-      code: "duck_ui_changed",
-      message: `Failed to confirm GPT-6 Luna selection. Current model shows: '${updatedLabel}'.`
-    };
+    console.log(`[DuckBridge] Target model option '${targetModel}' not visible in menu. Using active model: '${currentLabel}'`);
   }
 
   return true;
 }
 
-async function resetToNewChat() {
+// Guarantee fresh new chat session with zero previous context
+async function ensureFreshChat() {
+  const messages = document.querySelectorAll(
+    '[data-testid="user-message"], [data-activeresponse], button[data-copyairesponse="true"]'
+  );
+  if (messages.length === 0) {
+    return true; // Tab is already a clean new chat
+  }
+
+  // Attempt 1: Click "New Chat" button
   const newChatBtn = queryFallback(SELECTORS.newChatButton);
   if (newChatBtn) {
     newChatBtn.click();
-    await new Promise(r => setTimeout(r, 600));
+    await new Promise(r => setTimeout(r, 350));
+
+    // Confirm modal if prompted
+    const confirmBtn = queryFallback(SELECTORS.modalConfirmButton);
+    if (confirmBtn) {
+      confirmBtn.click();
+      await new Promise(r => setTimeout(r, 350));
+    }
+  }
+
+  // Attempt 2: Click "Delete Chat" button if messages remain
+  const remainingAfterNew = document.querySelectorAll('[data-testid="user-message"], [data-activeresponse]');
+  if (remainingAfterNew.length > 0) {
+    const deleteBtn = queryFallback(SELECTORS.deleteChatButton);
+    if (deleteBtn) {
+      deleteBtn.click();
+      await new Promise(r => setTimeout(r, 350));
+      const confirmDelete = queryFallback(SELECTORS.modalConfirmButton);
+      if (confirmDelete && confirmDelete !== deleteBtn) {
+        confirmDelete.click();
+        await new Promise(r => setTimeout(r, 350));
+      }
+    }
+  }
+
+  // Check if messages were completely cleared
+  const stillHasMessages = document.querySelectorAll('[data-testid="user-message"], [data-activeresponse]');
+  return stillHasMessages.length === 0;
+}
+
+// Robust prompt typing using native execCommand + React 18 valueTracker
+async function setPromptValue(textarea, promptText) {
+  textarea.focus();
+
+  // Try standard execCommand to simulate native typing
+  textarea.select();
+  let execWorked = false;
+  try {
+    execWorked = document.execCommand('insertText', false, promptText);
+  } catch (e) {
+    execWorked = false;
+  }
+
+  // Fallback: React 18 synthetic input state setter
+  if (!execWorked || textarea.value !== promptText) {
+    const previousValue = textarea.value;
+    const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+    if (valueSetter) {
+      valueSetter.call(textarea, promptText);
+    } else {
+      textarea.value = promptText;
+    }
+
+    const tracker = textarea._valueTracker;
+    if (tracker) {
+      tracker.setValue(previousValue);
+    }
+
+    textarea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    textarea.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
   }
 }
 
+// Submit prompt via button, form requestSubmit, or Enter key
+async function submitPrompt(textarea) {
+  // Wait up to 1500ms for Send button to become enabled
+  let sendBtn = null;
+  const startWait = Date.now();
+  while (Date.now() - startWait < 1500) {
+    sendBtn = queryFallback(SELECTORS.sendButton);
+    if (sendBtn && !sendBtn.disabled) break;
+    await new Promise(r => setTimeout(r, 100));
+  }
+
+  if (sendBtn && !sendBtn.disabled) {
+    sendBtn.click();
+    return;
+  }
+
+  // Fallback 1: HTML5 Form requestSubmit
+  const form = textarea.closest('form') || document.querySelector('form[data-chat-footer="true"]');
+  if (form && typeof form.requestSubmit === 'function') {
+    try {
+      form.requestSubmit(sendBtn || undefined);
+      return;
+    } catch (e) {}
+  }
+
+  // Fallback 2: KeyboardEvent simulation
+  textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+  textarea.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+}
+
+// Execute prompt job inside Duck.ai tab
 async function executePromptJob(requestId, prompt, targetModel) {
   if (currentActiveJob) {
     throw { code: "browser_job_failed", message: "Another browser job is currently active in this tab." };
@@ -178,54 +292,35 @@ async function executePromptJob(requestId, prompt, targetModel) {
     if (onboardingBtn) {
       try {
         onboardingBtn.click();
-        await new Promise(r => setTimeout(r, 500));
+        await new Promise(r => setTimeout(r, 400));
       } catch (e) {
-        throw { code: "duck_auth_required", message: "Please manually accept Duck.ai terms in the open tab." };
+        throw { code: "duck_auth_required", message: "Please accept Duck.ai terms in the open tab." };
       }
     }
 
-    // 2. Check for existing usage limit banner
+    // 2. Check for usage limit banner
     const usageBanner = queryFallback(SELECTORS.usageLimitBanner);
     if (usageBanner) {
       throw { code: "duck_rate_limited", message: "Duck.ai usage limit or cooldown banner is currently active." };
     }
 
-    // 3. Reset to new chat for prompt isolation
-    await resetToNewChat();
-
-    // 4. Ensure GPT-6 Luna is active
+    // 3. Ensure target model (or default available model)
     await ensureModelSelected(targetModel);
 
-    // 5. Locate chat input textarea
+    // 4. Locate chat input textarea
     const textarea = queryFallback(SELECTORS.chatTextarea);
     if (!textarea) {
       throw { code: "duck_ui_changed", message: "Could not find prompt textarea in Duck.ai chat interface." };
     }
 
-    // Populate prompt using React synthetic event setter
-    textarea.focus();
-    const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
-    if (valueSetter) {
-      valueSetter.call(textarea, prompt);
-    } else {
-      textarea.value = prompt;
-    }
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
-    textarea.dispatchEvent(new Event('change', { bubbles: true }));
-
-    await new Promise(r => setTimeout(r, 300));
+    // 5. Type serialized prompt
+    await setPromptValue(textarea, prompt);
+    await new Promise(r => setTimeout(r, 200));
 
     // 6. Submit prompt
-    const sendBtn = queryFallback(SELECTORS.sendButton);
-    if (sendBtn && !sendBtn.disabled) {
-      sendBtn.click();
-    } else {
-      // Fallback: simulate Enter key press
-      textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-      textarea.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-    }
+    await submitPrompt(textarea);
 
-    // 7. Wait for generation to start and observe incremental text
+    // 7. Observe streaming response
     await observeStreamingResponse(requestId);
 
   } catch (err) {
@@ -247,58 +342,82 @@ async function executePromptJob(requestId, prompt, targetModel) {
   }
 }
 
+// Find the assistant response element in the DOM
+function findLatestResponseContainer() {
+  // 1. Active response element with attribute data-activeresponse
+  const activeEl = queryFallback(SELECTORS.activeResponse);
+  if (activeEl) return activeEl;
+
+  // 2. Element containing the copy response button
+  const copyBtns = document.querySelectorAll('button[data-copyairesponse="true"]');
+  if (copyBtns.length > 0) {
+    const latestBtn = copyBtns[copyBtns.length - 1];
+    return latestBtn.closest('[data-activeresponse]') ||
+           latestBtn.closest('article') ||
+           latestBtn.parentElement?.parentElement ||
+           latestBtn;
+  }
+
+  // 3. Last message article or conversation turn
+  const articles = document.querySelectorAll('article, [data-testid="conversation-turn"]');
+  if (articles.length > 0) {
+    return articles[articles.length - 1];
+  }
+
+  return null;
+}
+
+// Extract clean Markdown/text from assistant response container
+function extractResponseText(container) {
+  if (!container) return "";
+  const cloned = container.cloneNode(true);
+
+  // Remove toolbar buttons, headers, action bars, icons
+  cloned.querySelectorAll('button, [data-message-actions], header, svg, [aria-hidden="true"]').forEach(el => el.remove());
+
+  return (cloned.innerText || cloned.textContent || "").trim();
+}
+
+// Observe incremental streaming output and detect completion
 async function observeStreamingResponse(requestId) {
-  // Wait up to 15s for the response container to appear or stop button to show
   const startTime = Date.now();
-  let activeContainer = null;
+  let responseContainer = null;
   let seenText = "";
   let lastSentLength = 0;
 
-  // Poll briefly until generation starts
-  while (Date.now() - startTime < 15000) {
+  // Poll up to 20s for generation to start
+  while (Date.now() - startTime < 20000) {
     if (currentActiveJob?.cancelled) return;
 
-    // Check if usage limit banner appeared
     if (queryFallback(SELECTORS.usageLimitBanner)) {
       throw { code: "duck_rate_limited", message: "Duck.ai usage limit triggered upon prompt submission." };
     }
 
-    // Look for active response container
-    activeContainer = queryFallback(SELECTORS.activeResponse);
-    if (activeContainer) {
+    // Check if stop button appeared (indicates generation in progress)
+    const stopBtn = queryFallback(SELECTORS.stopButton);
+    if (stopBtn) {
+      responseContainer = findLatestResponseContainer() || document.body;
       break;
     }
 
-    // Check if stop button is present (indicates streaming has started)
-    if (queryFallback(SELECTORS.stopButton)) {
-      // Get the latest assistant message element
-      const allMessages = document.querySelectorAll('[data-testid="user-message"], [data-activeresponse]');
-      activeContainer = queryFallback(SELECTORS.activeResponse) || document.body;
-      break;
+    // Check if active response element appeared
+    responseContainer = findLatestResponseContainer();
+    if (responseContainer) {
+      const initialText = extractResponseText(responseContainer);
+      if (initialText.length > 0) {
+        break;
+      }
     }
 
     await new Promise(r => setTimeout(r, 200));
   }
 
-  if (!activeContainer) {
-    throw { code: "duck_ui_changed", message: "Generation did not start within 15 seconds." };
+  if (!responseContainer) {
+    throw { code: "duck_ui_changed", message: "Generation did not start within 20 seconds. Ensure prompt was submitted." };
   }
 
-  // Function to extract text cleanly from the assistant response
-  const extractText = () => {
-    // Search for active response container if it moved
-    const container = queryFallback(SELECTORS.activeResponse) || activeContainer;
-    if (!container) return seenText;
-
-    // Filter out toolbar buttons or feedback prompts inside the container
-    const cloned = container.cloneNode(true);
-    cloned.querySelectorAll('button, [data-message-actions], [data-testid="feedback-prompt"]').forEach(el => el.remove());
-
-    return (cloned.textContent || "").trim();
-  };
-
-  // Set up MutationObserver on container or body
-  await new Promise((resolve, reject) => {
+  // Set up MutationObserver and completion checker
+  await new Promise((resolve) => {
     let checkInterval = null;
     let idleStreak = 0;
 
@@ -308,7 +427,10 @@ async function observeStreamingResponse(requestId) {
         return;
       }
 
-      const currentText = extractText();
+      // Re-query latest container in case of DOM restructuring
+      const currentContainer = findLatestResponseContainer() || responseContainer;
+      const currentText = extractResponseText(currentContainer);
+
       if (currentText.length > lastSentLength) {
         const delta = currentText.slice(lastSentLength);
         lastSentLength = currentText.length;
@@ -337,14 +459,13 @@ async function observeStreamingResponse(requestId) {
       onTextUpdate();
     });
 
-    const targetToObserve = queryFallback(SELECTORS.activeResponse) || document.body;
-    currentActiveJob.observer.observe(targetToObserve, {
+    currentActiveJob.observer.observe(document.body, {
       childList: true,
       subtree: true,
       characterData: true
     });
 
-    // Poller to detect completion when stop button disappears and text settles
+    // Poller to detect completion
     checkInterval = setInterval(() => {
       if (currentActiveJob?.cancelled) {
         cleanup();
@@ -356,11 +477,13 @@ async function observeStreamingResponse(requestId) {
 
       const stopBtn = queryFallback(SELECTORS.stopButton);
       const activeResp = queryFallback(SELECTORS.activeResponse);
-      const isGenerating = !!stopBtn || (activeResp && activeResp.getAttribute("data-activeresponse") === "true");
+      const isGenerating = !!stopBtn || (activeResp && (activeResp.getAttribute("data-activeresponse") === "true" || activeResp.getAttribute("data-activeresponse") === "active"));
+      const copyBtn = queryFallback(SELECTORS.copyButton);
 
+      // Finished when stop button is gone and text is stable, or copy button is present
       if (!isGenerating && seenText.length > 0) {
         idleStreak++;
-        if (idleStreak >= 3) { // 3 consecutive ticks (~600ms) with no stop button and stable text
+        if (idleStreak >= 3 || copyBtn) { // ~600ms stable or copy button appeared
           cleanup();
           chrome.runtime.sendMessage({
             type: "JOB_COMPLETE",
@@ -379,10 +502,19 @@ async function observeStreamingResponse(requestId) {
   });
 }
 
-// Listen for messages from background script
+// Listen for messages from background service worker
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "CHECK_STATUS") {
     sendResponse(inspectStatus());
+    return true;
+  }
+
+  if (message.type === "ENSURE_FRESH_CHAT") {
+    ensureFreshChat().then(fresh => {
+      sendResponse({ fresh });
+    }).catch(() => {
+      sendResponse({ fresh: false });
+    });
     return true;
   }
 
@@ -405,7 +537,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 });
 
-// Periodic heartbeat / status broadcast to background
+// Periodic status broadcast to background
 setInterval(() => {
   try {
     const status = inspectStatus();

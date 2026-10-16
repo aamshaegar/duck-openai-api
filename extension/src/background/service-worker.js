@@ -2,7 +2,8 @@
  * Chrome Manifest V3 Background Service Worker
  *
  * Connects to the local FastAPI backend via WebSocket and relays jobs
- * to the active Duck.ai browser tab content script.
+ * to the visible Duck.ai browser tab content script.
+ * Ensures a pristine, fresh chat session before every request.
  */
 
 const DEFAULT_CONFIG = {
@@ -15,6 +16,7 @@ let websocket = null;
 let reconnectTimer = null;
 let reconnectDelayMs = 2000;
 let isConnecting = false;
+let keepAliveTimer = null;
 
 let state = {
   backendConnected: false,
@@ -35,7 +37,26 @@ async function getConfig() {
   };
 }
 
-// Find an existing Duck.ai tab or query matching tabs
+// Wait for a tab to reach 'complete' loading status
+function waitForTabLoaded(tabId, timeoutMs = 15000) {
+  return new Promise((resolve) => {
+    let timer = null;
+    const listener = (updatedTabId, changeInfo) => {
+      if (updatedTabId === tabId && changeInfo.status === 'complete') {
+        chrome.tabs.onUpdated.removeListener(listener);
+        if (timer) clearTimeout(timer);
+        resolve(true);
+      }
+    };
+    chrome.tabs.onUpdated.addListener(listener);
+    timer = setTimeout(() => {
+      chrome.tabs.onUpdated.removeListener(listener);
+      resolve(false);
+    }, timeoutMs);
+  });
+}
+
+// Find an existing Duck.ai tab
 async function findDuckAiTab() {
   const tabs = await chrome.tabs.query({
     url: ['https://duck.ai/*', 'https://duckduckgo.com/aichat*']
@@ -45,7 +66,19 @@ async function findDuckAiTab() {
   return tabs.find(t => t.active) || tabs.find(t => !t.discarded) || tabs[0];
 }
 
-// Ensure content script is running in the tab; if not, dynamically inject it
+// Find existing Duck.ai tab or create a new one automatically
+async function getOrCreateDuckAiTab() {
+  let tab = await findDuckAiTab();
+  if (!tab || !tab.id) {
+    console.log("[DuckBridge] No active Duck.ai tab found. Opening https://duck.ai/ ...");
+    tab = await chrome.tabs.create({ url: 'https://duck.ai/', active: true });
+    await waitForTabLoaded(tab.id);
+    await new Promise(r => setTimeout(r, 600));
+  }
+  return tab;
+}
+
+// Ensure content script is running in the tab; dynamically inject if missing
 async function ensureContentScriptInjected(tabId) {
   try {
     const res = await chrome.tabs.sendMessage(tabId, { type: "CHECK_STATUS" });
@@ -56,14 +89,54 @@ async function ensureContentScriptInjected(tabId) {
         target: { tabId: tabId },
         files: ['src/content/duckai-automation.js']
       });
-      await new Promise(r => setTimeout(r, 200));
+      await new Promise(r => setTimeout(r, 300));
       return true;
     } catch (injectErr) {
-      console.warn("[DuckBridge] Failed to dynamically inject content script:", injectErr);
+      console.warn("[DuckBridge] Failed to inject content script:", injectErr);
       return false;
     }
   }
   return true;
+}
+
+// Reset tab to a guaranteed fresh new chat session with zero previous context
+async function prepareFreshChatTab(tabId) {
+  await ensureContentScriptInjected(tabId);
+  try {
+    const res = await chrome.tabs.sendMessage(tabId, { type: "ENSURE_FRESH_CHAT" });
+    if (res && res.fresh) {
+      console.log("[DuckBridge] Tab was already fresh or successfully reset to new chat.");
+      return true;
+    }
+  } catch (e) {
+    // If messaging fails, fall back to navigation below
+  }
+
+  console.log("[DuckBridge] Reloading tab to https://duck.ai/ to guarantee pristine new chat...");
+  await chrome.tabs.update(tabId, { url: 'https://duck.ai/' });
+  await waitForTabLoaded(tabId);
+  await new Promise(r => setTimeout(r, 600));
+  await ensureContentScriptInjected(tabId);
+  return true;
+}
+
+// Keep service worker alive while processing requests (Chrome MV3 requirement)
+function startKeepAlive() {
+  stopKeepAlive();
+  keepAliveTimer = setInterval(() => {
+    // Keep-alive heartbeat via storage ping
+    chrome.storage.local.get(['_keepalive'], () => {});
+    if (websocket && websocket.readyState === WebSocket.OPEN) {
+      websocket.send(JSON.stringify({ type: "PONG", timestamp: Date.now() }));
+    }
+  }, 4000);
+}
+
+function stopKeepAlive() {
+  if (keepAliveTimer) {
+    clearInterval(keepAliveTimer);
+    keepAliveTimer = null;
+  }
 }
 
 // Establish authenticated WebSocket connection to the local backend
@@ -94,8 +167,6 @@ async function connectToBackend() {
       state.lastError = null;
       reconnectDelayMs = 2000;
       console.log("[DuckBridge] Connected to backend WebSocket");
-
-      // Check current tab status and report to backend
       await reportStatusToBackend();
     };
 
@@ -111,6 +182,7 @@ async function connectToBackend() {
     websocket.onclose = (event) => {
       isConnecting = false;
       state.backendConnected = false;
+      stopKeepAlive();
       console.log(`[DuckBridge] WebSocket closed (code: ${event.code}). Reconnecting in ${reconnectDelayMs}ms...`);
       scheduleReconnect();
     };
@@ -141,6 +213,8 @@ function scheduleReconnect() {
 function sendToBackend(message) {
   if (websocket && websocket.readyState === WebSocket.OPEN) {
     websocket.send(JSON.stringify(message));
+  } else {
+    console.warn("[DuckBridge] WebSocket not open, could not send:", message.type);
   }
 }
 
@@ -188,37 +262,34 @@ async function handleBackendMessage(message) {
   else if (type === "START_JOB") {
     const { request_id, prompt, model } = payload;
     state.currentJobId = request_id;
-
-    const tab = await findDuckAiTab();
-    if (!tab || !tab.id) {
-      sendToBackend({
-        type: "JOB_ERROR",
-        payload: {
-          request_id: request_id,
-          code: "extension_disconnected",
-          message: "No open Duck.ai tab found to execute request."
-        }
-      });
-      state.currentJobId = null;
-      return;
-    }
+    startKeepAlive();
 
     try {
-      await ensureContentScriptInjected(tab.id);
+      const tab = await getOrCreateDuckAiTab();
+      if (!tab || !tab.id) {
+        throw new Error("No Duck.ai tab available to execute request.");
+      }
+
+      // Guarantee clean session: open new chat so previous context does not affect results
+      await prepareFreshChatTab(tab.id);
+
       await chrome.tabs.sendMessage(tab.id, {
         type: "EXECUTE_JOB",
         payload: { request_id, prompt, model }
       });
+
     } catch (err) {
+      console.error("[DuckBridge] Failed to start job in Duck.ai tab:", err);
       sendToBackend({
         type: "JOB_ERROR",
         payload: {
           request_id: request_id,
           code: "browser_job_failed",
-          message: `Failed to communicate with Duck.ai tab content script: ${err.message}`
+          message: `Tab automation error: ${err.message}`
         }
       });
       state.currentJobId = null;
+      stopKeepAlive();
     }
   }
 
@@ -235,6 +306,7 @@ async function handleBackendMessage(message) {
     }
     if (state.currentJobId === request_id) {
       state.currentJobId = null;
+      stopKeepAlive();
     }
   }
 }
@@ -247,6 +319,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (type === "JOB_CHUNK" || type === "JOB_COMPLETE" || type === "JOB_ERROR") {
     if (type === "JOB_COMPLETE" || type === "JOB_ERROR") {
       state.currentJobId = null;
+      stopKeepAlive();
       if (type === "JOB_ERROR") {
         state.lastError = payload.message || "Job error";
       }
@@ -306,4 +379,3 @@ chrome.runtime.onInstalled.addListener(async () => {
 
 // Initialize connection on extension start
 connectToBackend();
-
