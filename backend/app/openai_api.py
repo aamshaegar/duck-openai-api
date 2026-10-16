@@ -25,6 +25,7 @@ from .errors import (
 )
 from .transcript import convert_messages_to_prompt
 from .queue_manager import QueueManager
+from .extension_channel import extension_channel
 from .streaming import (
     make_role_chunk,
     make_content_chunk,
@@ -182,6 +183,7 @@ async def create_chat_completion(
 
             except asyncio.CancelledError:
                 logger.info("Client disconnected during stream for %s, cancelling browser job", request_id)
+                await extension_channel.cancel_job(request_id)
                 await queue_manager.release_job(request_id)
                 raise
             except Exception as e:
@@ -211,7 +213,7 @@ async def create_chat_completion(
                 if await request.is_disconnected():
                     logger.info("Client disconnected during completion for %s, cancelling browser job", request_id)
                     await extension_channel.cancel_job(request_id)
-                    break
+                    raise BridgeError("Client disconnected before completion finished.", code="client_closed_request", status_code=499)
 
                 remaining_timeout = settings.request_timeout_seconds - (time.time() - start_time)
                 if remaining_timeout <= 0:
