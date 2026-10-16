@@ -40,7 +40,9 @@ async function findDuckAiTab() {
   const tabs = await chrome.tabs.query({
     url: ['https://duck.ai/*', 'https://duckduckgo.com/aichat*']
   });
-  return tabs.length > 0 ? tabs[0] : null;
+  if (!tabs || tabs.length === 0) return null;
+  // Prioritize active tab, then non-discarded tab
+  return tabs.find(t => t.active) || tabs.find(t => !t.discarded) || tabs[0];
 }
 
 // Ensure content script is running in the tab; if not, dynamically inject it
