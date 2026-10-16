@@ -473,6 +473,22 @@
       'button, [data-message-actions], header, svg, [aria-hidden="true"], .sr-only, .visually-hidden, [class*="sr-only"], [class*="visually-hidden"], details, summary, [data-testid*="thought"], [data-testid*="thinking"], [class*="thinking"], [class*="thought"], [aria-label*="think" i], [aria-label*="thought" i]'
     ).forEach(el => el.remove());
 
+    // Format code blocks cleanly with proper markdown fences
+    cloned.querySelectorAll('pre').forEach(pre => {
+      const codeEl = pre.querySelector('code') || pre;
+      const langMatch = (pre.className + ' ' + (codeEl.className || '')).match(/language-(\w+)/i);
+      const lang = langMatch ? langMatch[1] : '';
+      const codeText = (codeEl.innerText || codeEl.textContent || '').trim();
+      // Remove any language toolbar badges inside the pre before extracting
+      pre.querySelectorAll('button, span:first-child').forEach(el => {
+        if (el !== codeEl && el.textContent.toLowerCase() === lang.toLowerCase()) {
+          el.remove();
+        }
+      });
+      const cleanCode = (codeEl.innerText || codeEl.textContent || codeText).trim();
+      pre.textContent = `\n\`\`\`${lang}\n${cleanCode}\n\`\`\`\n`;
+    });
+
     // Prefer inner markdown container if present
     const markdownBody = cloned.querySelector('[data-testid="message-content"], .markdown, [class*="markdown"], [class*="prose"]');
     const target = markdownBody || cloned;
