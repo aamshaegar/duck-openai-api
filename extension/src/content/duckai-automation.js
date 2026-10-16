@@ -234,12 +234,12 @@
     return isFresh;
   }
 
-  // Robust prompt typing using native execCommand + React 18 valueTracker
+  // Robust prompt typing using native execCommand + React 18 valueTracker + direct React fiber invocation
   async function setPromptValue(textarea, promptText) {
     textarea.focus();
     textarea.select();
 
-    // Try standard execCommand to simulate native typing
+    // 1. Try standard execCommand to simulate native typing
     let execWorked = false;
     try {
       execWorked = document.execCommand('insertText', false, promptText);
@@ -247,7 +247,7 @@
       execWorked = false;
     }
 
-    // Fallback: React 18 synthetic input state setter
+    // 2. Set native value & valueTracker
     if (!execWorked || textarea.value !== promptText) {
       const prototype = Object.getPrototypeOf(textarea);
       const nativeSetter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set ||
@@ -268,9 +268,25 @@
         textarea.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, data: promptText, inputType: 'insertText' }));
       } catch (e) {}
     }
+
+    // 3. Directly invoke React onChange prop if available (bypasses synthetic event issues)
+    const reactPropsKey = Object.keys(textarea).find(k => k.startsWith('__reactProps$'));
+    if (reactPropsKey && textarea[reactPropsKey] && typeof textarea[reactPropsKey].onChange === 'function') {
+      try {
+        logDiag("Invoking React internal onChange prop directly...");
+        textarea[reactPropsKey].onChange({
+          target: textarea,
+          currentTarget: textarea,
+          preventDefault: () => {},
+          stopPropagation: () => {}
+        });
+      } catch (e) {
+        logDiag("Direct React onChange failed: " + e.message);
+      }
+    }
   }
 
-  // Submit prompt via button, form requestSubmit, or Enter key
+  // Submit prompt via button, direct React onSubmit, form requestSubmit, or Enter key
   async function submitPrompt(textarea) {
     logDiag("Submitting prompt...");
 
@@ -283,25 +299,45 @@
       await new Promise(r => setTimeout(r, 100));
     }
 
+    // Priority 1: Enabled Send button click
     if (sendBtn && !sendBtn.disabled) {
       logDiag("Clicking active Send button...");
       sendBtn.click();
       return;
     }
 
-    // Fallback 1: HTML5 Form requestSubmit
+    // Priority 2: Direct React form onSubmit invocation
     const form = textarea.closest('form') || document.querySelector('form[data-chat-footer="true"]');
-    if (form && typeof form.requestSubmit === 'function') {
-      try {
-        logDiag("Invoking form.requestSubmit()...");
-        form.requestSubmit(sendBtn || undefined);
-        return;
-      } catch (e) {
-        logDiag("form.requestSubmit failed: " + e.message);
+    if (form) {
+      const formPropsKey = Object.keys(form).find(k => k.startsWith('__reactProps$'));
+      if (formPropsKey && form[formPropsKey] && typeof form[formPropsKey].onSubmit === 'function') {
+        try {
+          logDiag("Invoking React form onSubmit directly...");
+          form[formPropsKey].onSubmit({
+            preventDefault: () => {},
+            stopPropagation: () => {},
+            target: form,
+            currentTarget: form
+          });
+          return;
+        } catch (e) {
+          logDiag("Direct React form onSubmit failed: " + e.message);
+        }
+      }
+
+      // Priority 3: HTML5 Form requestSubmit
+      if (typeof form.requestSubmit === 'function') {
+        try {
+          logDiag("Invoking form.requestSubmit()...");
+          form.requestSubmit(sendBtn || undefined);
+          return;
+        } catch (e) {
+          logDiag("form.requestSubmit failed: " + e.message);
+        }
       }
     }
 
-    // Fallback 2: KeyboardEvent simulation
+    // Priority 4: KeyboardEvent simulation
     logDiag("Dispatching Enter key event fallback...");
     textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
     textarea.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
