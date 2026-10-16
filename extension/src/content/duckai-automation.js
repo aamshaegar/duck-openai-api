@@ -60,8 +60,9 @@
     ],
     stopButton: [
       'button[aria-label="Stop generating"]',
-      '[data-testid="duckai-chat-input"] button[aria-label*="Stop" i]',
-      'button[aria-label*="Stop" i]'
+      'button[aria-label*="Stop generating" i]',
+      'form[data-chat-footer="true"] button[aria-label*="Stop" i]',
+      '[data-testid="duckai-chat-input"] button[aria-label*="Stop" i]'
     ],
     activeResponse: [
       'div[data-activeresponse="true"]',
@@ -125,6 +126,19 @@
       } catch (e) {}
     }
     return null;
+  }
+
+  function isElementVisible(el) {
+    if (!el) return false;
+    try {
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return false;
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+      return true;
+    } catch (e) {
+      return false;
+    }
   }
 
   // Current active job reference
@@ -478,7 +492,7 @@
 
       // Check if stop button appeared (indicates generation in progress)
       const stopBtn = queryFallback(SELECTORS.stopButton);
-      if (stopBtn) {
+      if (isElementVisible(stopBtn)) {
         logDiag("Stop button detected - model generation is in progress!");
         responseContainer = findLatestResponseContainer() || document.body;
         break;
@@ -562,26 +576,38 @@
         onTextUpdate();
 
         const stopBtn = queryFallback(SELECTORS.stopButton);
-        const activeResp = queryFallback(SELECTORS.activeResponse);
-        const isGenerating = !!stopBtn || (activeResp && (activeResp.getAttribute("data-activeresponse") === "true" || activeResp.getAttribute("data-activeresponse") === "active"));
+        const hasVisibleStop = isElementVisible(stopBtn);
+        const activeResp = document.querySelector('div[data-activeresponse="true"], div[data-activeresponse="active"]');
+        const isGenerating = hasVisibleStop || !!activeResp;
         const copyBtn = queryFallback(SELECTORS.copyButton);
+        const hasVisibleCopy = isElementVisible(copyBtn);
+        const sendBtn = queryFallback(SELECTORS.sendButton);
+        const hasVisibleSend = isElementVisible(sendBtn);
 
-        // Finished when stop button is gone and text is stable, or copy button is present
+        // Completion detection:
+        // Generation is finished if:
+        // A) A visible Copy button has appeared on the assistant message, OR
+        // B) The visible Stop button is gone AND (Send button is back OR text has been stable for >= 600ms)
+        const isDone = (hasVisibleCopy && seenText.length > 0) ||
+                       (!isGenerating && seenText.length > 0 && (hasVisibleSend || idleStreak >= 3));
+
+        if (isDone) {
+          logDiag(`Generation completed. Total response length: ${seenText.length} chars. (hasCopy=${hasVisibleCopy}, hasSend=${hasVisibleSend}, idleStreak=${idleStreak})`);
+          cleanup();
+          chrome.runtime.sendMessage({
+            type: "JOB_COMPLETE",
+            payload: {
+              request_id: requestId,
+              full_text: seenText,
+              finish_reason: "stop"
+            }
+          });
+          resolve();
+          return;
+        }
+
         if (!isGenerating && seenText.length > 0) {
           idleStreak++;
-          if (idleStreak >= 3 || copyBtn) { // ~600ms stable or copy button appeared
-            logDiag(`Generation completed. Total response length: ${seenText.length} chars.`);
-            cleanup();
-            chrome.runtime.sendMessage({
-              type: "JOB_COMPLETE",
-              payload: {
-                request_id: requestId,
-                full_text: seenText,
-                finish_reason: "stop"
-              }
-            });
-            resolve();
-          }
         } else {
           idleStreak = 0;
         }
