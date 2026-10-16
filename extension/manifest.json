@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "Duck.ai GPT-6 Luna Bridge",
+  "version": "1.0.0",
+  "description": "Local OpenAI-compatible API bridge for Duck.ai free GPT-6 Luna model",
+  "permissions": [
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://duck.ai/*",
+    "https://duckduckgo.com/aichat*"
+  ],
+  "background": {
+    "service_worker": "src/background/service-worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://duck.ai/*",
+        "https://duckduckgo.com/aichat*"
+      ],
+      "js": [
+        "src/content/duckai-automation.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "src/popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_ui": {
+    "page": "src/options/options.html",
+    "open_in_tab": false
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

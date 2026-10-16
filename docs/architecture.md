@@ -1,0 +1,89 @@
+# System Architecture
+
+The Duck.ai GPT-6 Luna Bridge consists of two independently runnable, loosely coupled components communicating exclusively over local loopback (`127.0.0.1`).
+
+```
++---------------------------+
+|  API Client (e.g. 9Router)|
++-------------+-------------+
+              | HTTP (OpenAI /v1 API)
+              v
++-------------------------------------------------------+
+|  Component B: Python Local Backend (FastAPI)          |
+|  - Auth & Bearer Token Validation                     |
+|  - OpenAI Chat Completions & SSE Streaming            |
+|  - Bounded Request Queue & Semaphore (1 Job)          |
+|  - Transcript Serializer (Context & History)          |
+|  - WebSocket Manager (/ws/extension)                  |
++---------------------------+---------------------------+
+                            | Authenticated WebSocket (JSON-RPC)
+                            v
++-------------------------------------------------------+
+|  Component A: Chrome Manifest V3 Extension            |
+|  - Service Worker: Tab Lifecycle & Job Router         |
+|  - Content Script: DOM Automation on duck.ai          |
+|  - Model Verifier: Ensured "GPT-6 Luna" active        |
+|  - MutationObserver: Incremental text delta streamer  |
+|  - Status & Diagnostics Popup UI                      |
++---------------------------+---------------------------+
+                            | Visible DOM Controls
+                            v
++-------------------------------------------------------+
+|  Duck.ai Browser Tab (User-Authenticated)             |
+|  - Privacy-preserving Zero-Retention LLM              |
+|  - Free GPT-6 Luna Model                              |
++-------------------------------------------------------+
+```
+
+---
+
+## Component A: Chrome Manifest V3 Extension
+
+### Responsibilities
+- **Lifecycle Management**: The background service worker monitors the existence of Duck.ai tabs (`https://duck.ai/*` or `https://duckduckgo.com/aichat*`).
+- **Authenticated Channel**: Maintains a resilient WebSocket connection with exponential backoff to `ws://127.0.0.1:8787/ws/extension?token=...`.
+- **DOM Automation**:
+  1. Inspects active model. If not GPT-6 Luna, clicks picker and selects `[data-testid="model-picker-row-gpt-6-luna"]`.
+  2. Creates a clean new chat for request isolation.
+  3. Fills prompt into `textarea[name="user-prompt"]` and clicks submit.
+  4. Attaches a `MutationObserver` to `[data-activeresponse="true"]` to stream incremental deltas.
+  5. Detects completion when the stop button disappears and text stabilizes.
+  6. Detects rate limits (`[data-testid="UsageLimitBanner"]`) and emits structured events.
+
+---
+
+## Component B: Python Local API Backend
+
+### Responsibilities
+- **Local Bind**: Exclusively binds to `127.0.0.1` by default to avoid external network exposure.
+- **API Authentication**: Requires `Authorization: Bearer <DUCK_BRIDGE_API_KEY>`.
+- **OpenAI Compliance**:
+  - `GET /healthz`: Detailed diagnostic health state.
+  - `GET /v1/models`: Standard model list exposing `gpt-6-luna` and `duck/gpt-6-luna`.
+  - `POST /v1/chat/completions`: Supports streaming (`stream: true`) and non-streaming.
+- **Request Queue Manager**: Bounded FIFO queue with `asyncio.Semaphore(1)` ensuring safe, sequential browser execution without prompt cross-contamination.
+- **Transcript Serializer**: Merges multi-turn OpenAI messages (system instructions, user messages, assistant responses) into a unified context prompt for Duck.ai's single-turn input.
+
+---
+
+## Internal WebSocket Protocol Specification
+
+All communication between the backend and extension is structured JSON:
+
+### Backend -> Extension Messages
+
+| Type | Payload | Description |
+|---|---|---|
+| `START_JOB` | `{ request_id, prompt, model }` | Dispatches a prompt execution to the active tab. |
+| `CANCEL_JOB` | `{ request_id }` | Aborts ongoing generation and clicks stop. |
+| `PING` | `{ timestamp }` | Liveness heartbeat check. |
+
+### Extension -> Backend Messages
+
+| Type | Payload | Description |
+|---|---|---|
+| `STATUS_UPDATE` | `{ tab_found, detected_model, auth_required, rate_limited, details }` | Reports tab presence and active state. |
+| `JOB_CHUNK` | `{ request_id, delta }` | Emits newly generated incremental text. |
+| `JOB_COMPLETE` | `{ request_id, full_text, finish_reason }` | Signals response completion. |
+| `JOB_ERROR` | `{ request_id, code, message }` | Reports failures (e.g. rate limit, selector error). |
+| `PONG` | `{ timestamp }` | Heartbeat response. |
