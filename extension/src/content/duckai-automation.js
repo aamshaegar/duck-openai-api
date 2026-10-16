@@ -503,6 +503,12 @@
       text = text.replace(headerPrefixRegex, "").trim();
     }
 
+    // If code block was extracted with concatenated language header, format as fenced markdown
+    const codeLangPrefix = /^(python|javascript|js|typescript|ts|bash|sh|shell|zsh|c|cpp|go|rust|java|html|css|json|yaml|sql)\s*(def |class |function |const |let |var |import |export |#|<|package )/i;
+    if (codeLangPrefix.test(text) && !text.startsWith("```")) {
+      text = text.replace(codeLangPrefix, "```$1\n$2") + "\n```";
+    }
+
     return text;
   }
 
