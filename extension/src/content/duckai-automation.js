@@ -10,540 +10,612 @@
  * - Detects completion, errors, and rate limits
  */
 
-// Centralized selectors for Duck.ai DOM elements
-const SELECTORS = {
-  modelPickerButton: [
-    'button[data-testid="model-picker-button"]',
-    'button[aria-label*="model" i]',
-    'button[aria-label*="Change default model" i]'
-  ],
-  modelOptionLuna: [
-    '[data-testid="model-picker-row-gpt-6-luna"]',
-    '[role="menuitemradio"][data-testid*="gpt-6-luna"]',
-    '[role="menuitemradio"]:has(span:contains("GPT-6"))',
-    '[role="menuitemradio"]:has(span:contains("Luna"))',
-    '[role="menuitemradio"]'
-  ],
-  chatTextarea: [
-    'textarea[name="user-prompt"]',
-    '[data-testid="duckai-chat-input"] textarea',
-    'form[data-chat-footer="true"] textarea',
-    'textarea[placeholder*="Ask" i]',
-    'textarea'
-  ],
-  sendButton: [
-    'button[aria-label="Send"]',
-    'button[aria-label="Ask"]',
-    '[data-testid="duckai-chat-input"] button[type="submit"]',
-    'form[data-chat-footer="true"] button[type="submit"]',
-    '[data-testid="duckai-chat-input"] button[variant="primary"]',
-    'button[type="submit"]'
-  ],
-  stopButton: [
-    'button[aria-label="Stop generating"]',
-    '[data-testid="duckai-chat-input"] button[aria-label*="Stop" i]',
-    'button[aria-label*="Stop" i]'
-  ],
-  activeResponse: [
-    'div[data-activeresponse="true"]',
-    'div[data-activeresponse="active"]',
-    '[data-activeresponse="true"]',
-    '[data-activeresponse]'
-  ],
-  copyButton: [
-    'button[data-copyairesponse="true"]',
-    'button[aria-label*="copy" i]'
-  ],
-  onboardingAgreeButton: [
-    '[data-testid="DUCKAI_ONBOARDING_AGREE"]',
-    'button:has-text("I Agree")',
-    'button:has-text("Get Started")'
-  ],
-  usageLimitBanner: [
-    '[data-testid="UsageLimitBanner"]',
-    '[data-testid="UsageLimitModelSwitchNotification"]',
-    '[data-testid="image-generation-limit-message"]'
-  ],
-  newChatButton: [
-    'button[aria-label="New Chat"]',
-    'button[aria-label="New chat"]',
-    'button[aria-label*="New Chat" i]',
-    'button[aria-label="New"]',
-    'button[data-testid="new-chat-button"]'
-  ],
-  deleteChatButton: [
-    'button[aria-label*="Delete chat" i]',
-    'button[aria-label*="Clear" i]',
-    'button[aria-label*="delete-active-chat" i]'
-  ],
-  modalConfirmButton: [
-    'button:has-text("Start New Chat")',
-    'button:has-text("Delete")',
-    'button:has-text("Clear")',
-    'button:has-text("Confirm")',
-    '[data-testid="modal-confirm"]'
-  ]
-};
+(() => {
+  // Prevent duplicate execution if re-injected
+  if (window.__DUCKAI_BRIDGE_AUTOMATION_INITIALIZED__) {
+    console.log("[DuckBridge Content] Already initialized in this tab.");
+    return;
+  }
+  window.__DUCKAI_BRIDGE_AUTOMATION_INITIALIZED__ = true;
 
-function queryFallback(selectors, root = document) {
-  if (!Array.isArray(selectors)) selectors = [selectors];
-  for (const selector of selectors) {
+  // Forward diagnostics to service worker & backend logs
+  function logDiag(message) {
+    console.log("[DuckBridge Content]", message);
     try {
-      if (selector.includes(':has-text(') || selector.includes(':contains(')) {
-        const match = selector.match(/:(?:has-text|contains)\(["']?([^"']+)["']?\)/);
-        const textToFind = match ? match[1].toLowerCase() : "";
-        const baseTag = selector.split(':')[0] || "*";
-        const candidates = root.querySelectorAll(baseTag);
-        for (const el of candidates) {
-          if (el.textContent && el.textContent.toLowerCase().includes(textToFind)) {
-            return el;
-          }
-        }
-        continue;
-      }
-      const el = root.querySelector(selector);
-      if (el) return el;
+      chrome.runtime.sendMessage({
+        type: "LOG",
+        payload: { level: "info", message: "[Content] " + message }
+      }).catch(() => {});
     } catch (e) {}
   }
-  return null;
-}
 
-// Current active job reference
-let currentActiveJob = null;
+  // Centralized selectors for Duck.ai DOM elements
+  const SELECTORS = {
+    modelPickerButton: [
+      'button[data-testid="model-picker-button"]',
+      'button[aria-label*="model" i]',
+      'button[aria-label*="Change default model" i]'
+    ],
+    modelOptionLuna: [
+      '[data-testid="model-picker-row-gpt-6-luna"]',
+      '[role="menuitemradio"][data-testid*="gpt-6-luna"]',
+      '[role="menuitemradio"]:has(span:contains("GPT-6"))',
+      '[role="menuitemradio"]:has(span:contains("Luna"))',
+      '[role="menuitemradio"]'
+    ],
+    chatTextarea: [
+      'textarea[name="user-prompt"]',
+      '[data-testid="duckai-chat-input"] textarea',
+      'form[data-chat-footer="true"] textarea',
+      'textarea[placeholder*="Ask" i]',
+      'textarea'
+    ],
+    sendButton: [
+      'button[aria-label="Send"]',
+      'button[aria-label="Ask"]',
+      '[data-testid="duckai-chat-input"] button[type="submit"]',
+      'form[data-chat-footer="true"] button[type="submit"]',
+      '[data-testid="duckai-chat-input"] button[variant="primary"]',
+      'button[type="submit"]'
+    ],
+    stopButton: [
+      'button[aria-label="Stop generating"]',
+      '[data-testid="duckai-chat-input"] button[aria-label*="Stop" i]',
+      'button[aria-label*="Stop" i]'
+    ],
+    activeResponse: [
+      'div[data-activeresponse="true"]',
+      'div[data-activeresponse="active"]',
+      '[data-activeresponse="true"]',
+      '[data-activeresponse]'
+    ],
+    copyButton: [
+      'button[data-copyairesponse="true"]',
+      'button[aria-label*="copy" i]'
+    ],
+    onboardingAgreeButton: [
+      '[data-testid="DUCKAI_ONBOARDING_AGREE"]',
+      'button:has-text("I Agree")',
+      'button:has-text("Get Started")'
+    ],
+    usageLimitBanner: [
+      '[data-testid="UsageLimitBanner"]',
+      '[data-testid="UsageLimitModelSwitchNotification"]',
+      '[data-testid="image-generation-limit-message"]'
+    ],
+    newChatButton: [
+      'button[aria-label="New Chat"]',
+      'button[aria-label="New chat"]',
+      'button[aria-label*="New Chat" i]',
+      'button[aria-label="New"]',
+      'button[data-testid="new-chat-button"]'
+    ],
+    deleteChatButton: [
+      'button[aria-label*="Delete chat" i]',
+      'button[aria-label*="Clear" i]',
+      'button[aria-label*="delete-active-chat" i]'
+    ],
+    modalConfirmButton: [
+      'button:has-text("Start New Chat")',
+      'button:has-text("Delete")',
+      'button:has-text("Clear")',
+      'button:has-text("Confirm")',
+      '[data-testid="modal-confirm"]'
+    ]
+  };
 
-function inspectStatus() {
-  const onboardingBtn = queryFallback(SELECTORS.onboardingAgreeButton);
-  const authRequired = !!onboardingBtn;
-
-  const usageBanner = queryFallback(SELECTORS.usageLimitBanner);
-  const rateLimited = !!usageBanner;
-
-  const pickerBtn = queryFallback(SELECTORS.modelPickerButton);
-  let detectedModel = null;
-  if (pickerBtn && pickerBtn.textContent) {
-    detectedModel = pickerBtn.textContent.trim();
+  function queryFallback(selectors, root = document) {
+    if (!Array.isArray(selectors)) selectors = [selectors];
+    for (const selector of selectors) {
+      try {
+        if (selector.includes(':has-text(') || selector.includes(':contains(')) {
+          const match = selector.match(/:(?:has-text|contains)\(["']?([^"']+)["']?\)/);
+          const textToFind = match ? match[1].toLowerCase() : "";
+          const baseTag = selector.split(':')[0] || "*";
+          const candidates = root.querySelectorAll(baseTag);
+          for (const el of candidates) {
+            if (el.textContent && el.textContent.toLowerCase().includes(textToFind)) {
+              return el;
+            }
+          }
+          continue;
+        }
+        const el = root.querySelector(selector);
+        if (el) return el;
+      } catch (e) {}
+    }
+    return null;
   }
 
-  const inputEl = queryFallback(SELECTORS.chatTextarea);
-  const tabReady = !!inputEl && !authRequired;
+  // Current active job reference
+  let currentActiveJob = null;
 
-  return {
-    tab_found: true,
-    tab_ready: tabReady,
-    detected_model: detectedModel,
-    auth_required: authRequired,
-    rate_limited: rateLimited,
-    active_job_id: currentActiveJob ? currentActiveJob.requestId : null
-  };
-}
+  function inspectStatus() {
+    const onboardingBtn = queryFallback(SELECTORS.onboardingAgreeButton);
+    const authRequired = !!onboardingBtn;
 
-// Ensure model selection (gracefully accepting active model if Luna is absent)
-async function ensureModelSelected(targetModel = "gpt-6-luna") {
-  const pickerBtn = queryFallback(SELECTORS.modelPickerButton);
-  if (!pickerBtn) {
+    const usageBanner = queryFallback(SELECTORS.usageLimitBanner);
+    const rateLimited = !!usageBanner;
+
+    const pickerBtn = queryFallback(SELECTORS.modelPickerButton);
+    let detectedModel = null;
+    if (pickerBtn && pickerBtn.textContent) {
+      detectedModel = pickerBtn.textContent.trim();
+    }
+
+    const inputEl = queryFallback(SELECTORS.chatTextarea);
+    const tabReady = !!inputEl && !authRequired;
+
+    return {
+      tab_found: true,
+      tab_ready: tabReady,
+      detected_model: detectedModel,
+      auth_required: authRequired,
+      rate_limited: rateLimited,
+      active_job_id: currentActiveJob ? currentActiveJob.requestId : null
+    };
+  }
+
+  // Ensure model selection (gracefully accepting active model if Luna is absent)
+  async function ensureModelSelected(targetModel = "gpt-6-luna") {
+    const pickerBtn = queryFallback(SELECTORS.modelPickerButton);
+    if (!pickerBtn) {
+      return true;
+    }
+
+    const currentLabel = (pickerBtn.textContent || "").trim();
+    if (currentLabel.toLowerCase().includes("luna") || currentLabel.toLowerCase().includes("gpt-6")) {
+      return true; // Already selected
+    }
+
+    // Open model selection menu
+    pickerBtn.click();
+    await new Promise(r => setTimeout(r, 350));
+
+    // Look for GPT-6 Luna row
+    const lunaOption = queryFallback(SELECTORS.modelOptionLuna);
+    if (lunaOption) {
+      lunaOption.click();
+      await new Promise(r => setTimeout(r, 350));
+      logDiag("Selected GPT-6 Luna model from menu");
+    } else {
+      // Close picker if not found; proceed with active model without breaking request
+      pickerBtn.click();
+      logDiag(`Target model option '${targetModel}' not visible in menu. Proceeding with active model: '${currentLabel}'`);
+    }
+
     return true;
   }
 
-  const currentLabel = (pickerBtn.textContent || "").trim();
-  if (currentLabel.toLowerCase().includes("luna") || currentLabel.toLowerCase().includes("gpt-6")) {
-    return true; // Already selected
-  }
-
-  // Open model selection menu
-  pickerBtn.click();
-  await new Promise(r => setTimeout(r, 350));
-
-  // Look for GPT-6 Luna row
-  const lunaOption = queryFallback(SELECTORS.modelOptionLuna);
-  if (lunaOption) {
-    lunaOption.click();
-    await new Promise(r => setTimeout(r, 350));
-    console.log("[DuckBridge] Selected GPT-6 Luna model");
-  } else {
-    // Close picker if not found; proceed with active model without breaking request
-    pickerBtn.click();
-    console.log(`[DuckBridge] Target model option '${targetModel}' not visible in menu. Using active model: '${currentLabel}'`);
-  }
-
-  return true;
-}
-
-// Guarantee fresh new chat session with zero previous context
-async function ensureFreshChat() {
-  const messages = document.querySelectorAll(
-    '[data-testid="user-message"], [data-activeresponse], button[data-copyairesponse="true"]'
-  );
-  if (messages.length === 0) {
-    return true; // Tab is already a clean new chat
-  }
-
-  // Attempt 1: Click "New Chat" button
-  const newChatBtn = queryFallback(SELECTORS.newChatButton);
-  if (newChatBtn) {
-    newChatBtn.click();
-    await new Promise(r => setTimeout(r, 350));
-
-    // Confirm modal if prompted
-    const confirmBtn = queryFallback(SELECTORS.modalConfirmButton);
-    if (confirmBtn) {
-      confirmBtn.click();
-      await new Promise(r => setTimeout(r, 350));
+  // Guarantee fresh new chat session with zero previous context
+  async function ensureFreshChat() {
+    const messages = document.querySelectorAll(
+      '[data-testid="user-message"], [data-activeresponse], button[data-copyairesponse="true"]'
+    );
+    if (messages.length === 0) {
+      logDiag("Chat is already fresh (0 messages in DOM).");
+      return true;
     }
-  }
 
-  // Attempt 2: Click "Delete Chat" button if messages remain
-  const remainingAfterNew = document.querySelectorAll('[data-testid="user-message"], [data-activeresponse]');
-  if (remainingAfterNew.length > 0) {
-    const deleteBtn = queryFallback(SELECTORS.deleteChatButton);
-    if (deleteBtn) {
-      deleteBtn.click();
+    logDiag(`Found ${messages.length} existing message elements, attempting to reset to new chat...`);
+
+    // Attempt 1: Click "New Chat" button
+    const newChatBtn = queryFallback(SELECTORS.newChatButton);
+    if (newChatBtn) {
+      newChatBtn.click();
       await new Promise(r => setTimeout(r, 350));
-      const confirmDelete = queryFallback(SELECTORS.modalConfirmButton);
-      if (confirmDelete && confirmDelete !== deleteBtn) {
-        confirmDelete.click();
+
+      const confirmBtn = queryFallback(SELECTORS.modalConfirmButton);
+      if (confirmBtn) {
+        confirmBtn.click();
         await new Promise(r => setTimeout(r, 350));
       }
     }
-  }
 
-  // Check if messages were completely cleared
-  const stillHasMessages = document.querySelectorAll('[data-testid="user-message"], [data-activeresponse]');
-  return stillHasMessages.length === 0;
-}
-
-// Robust prompt typing using native execCommand + React 18 valueTracker
-async function setPromptValue(textarea, promptText) {
-  textarea.focus();
-
-  // Try standard execCommand to simulate native typing
-  textarea.select();
-  let execWorked = false;
-  try {
-    execWorked = document.execCommand('insertText', false, promptText);
-  } catch (e) {
-    execWorked = false;
-  }
-
-  // Fallback: React 18 synthetic input state setter
-  if (!execWorked || textarea.value !== promptText) {
-    const previousValue = textarea.value;
-    const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
-    if (valueSetter) {
-      valueSetter.call(textarea, promptText);
-    } else {
-      textarea.value = promptText;
+    // Attempt 2: Click "Delete Chat" button if messages remain
+    const remainingAfterNew = document.querySelectorAll('[data-testid="user-message"], [data-activeresponse]');
+    if (remainingAfterNew.length > 0) {
+      const deleteBtn = queryFallback(SELECTORS.deleteChatButton);
+      if (deleteBtn) {
+        deleteBtn.click();
+        await new Promise(r => setTimeout(r, 350));
+        const confirmDelete = queryFallback(SELECTORS.modalConfirmButton);
+        if (confirmDelete && confirmDelete !== deleteBtn) {
+          confirmDelete.click();
+          await new Promise(r => setTimeout(r, 350));
+        }
+      }
     }
 
-    const tracker = textarea._valueTracker;
-    if (tracker) {
-      tracker.setValue(previousValue);
-    }
-
-    textarea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-    textarea.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
-  }
-}
-
-// Submit prompt via button, form requestSubmit, or Enter key
-async function submitPrompt(textarea) {
-  // Wait up to 1500ms for Send button to become enabled
-  let sendBtn = null;
-  const startWait = Date.now();
-  while (Date.now() - startWait < 1500) {
-    sendBtn = queryFallback(SELECTORS.sendButton);
-    if (sendBtn && !sendBtn.disabled) break;
-    await new Promise(r => setTimeout(r, 100));
+    // Check if messages were completely cleared
+    const stillHasMessages = document.querySelectorAll('[data-testid="user-message"], [data-activeresponse]');
+    const isFresh = stillHasMessages.length === 0;
+    logDiag(`Reset completed. Chat is fresh: ${isFresh}`);
+    return isFresh;
   }
 
-  if (sendBtn && !sendBtn.disabled) {
-    sendBtn.click();
-    return;
-  }
+  // Robust prompt typing using native execCommand + React 18 valueTracker
+  async function setPromptValue(textarea, promptText) {
+    textarea.focus();
+    textarea.select();
 
-  // Fallback 1: HTML5 Form requestSubmit
-  const form = textarea.closest('form') || document.querySelector('form[data-chat-footer="true"]');
-  if (form && typeof form.requestSubmit === 'function') {
+    // Try standard execCommand to simulate native typing
+    let execWorked = false;
     try {
-      form.requestSubmit(sendBtn || undefined);
-      return;
-    } catch (e) {}
-  }
+      execWorked = document.execCommand('insertText', false, promptText);
+    } catch (e) {
+      execWorked = false;
+    }
 
-  // Fallback 2: KeyboardEvent simulation
-  textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-  textarea.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-}
+    // Fallback: React 18 synthetic input state setter
+    if (!execWorked || textarea.value !== promptText) {
+      const prototype = Object.getPrototypeOf(textarea);
+      const nativeSetter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set ||
+                           Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+      if (nativeSetter) {
+        nativeSetter.call(textarea, promptText);
+      } else {
+        textarea.value = promptText;
+      }
 
-// Execute prompt job inside Duck.ai tab
-async function executePromptJob(requestId, prompt, targetModel) {
-  if (currentActiveJob) {
-    throw { code: "browser_job_failed", message: "Another browser job is currently active in this tab." };
-  }
+      if (textarea._valueTracker) {
+        textarea._valueTracker.setValue('');
+      }
 
-  currentActiveJob = {
-    requestId,
-    cancelled: false,
-    observer: null
-  };
-
-  try {
-    // 1. Check for terms / onboarding
-    const onboardingBtn = queryFallback(SELECTORS.onboardingAgreeButton);
-    if (onboardingBtn) {
+      textarea.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      textarea.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
       try {
-        onboardingBtn.click();
-        await new Promise(r => setTimeout(r, 400));
-      } catch (e) {
-        throw { code: "duck_auth_required", message: "Please accept Duck.ai terms in the open tab." };
-      }
+        textarea.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, data: promptText, inputType: 'insertText' }));
+      } catch (e) {}
     }
-
-    // 2. Check for usage limit banner
-    const usageBanner = queryFallback(SELECTORS.usageLimitBanner);
-    if (usageBanner) {
-      throw { code: "duck_rate_limited", message: "Duck.ai usage limit or cooldown banner is currently active." };
-    }
-
-    // 3. Ensure target model (or default available model)
-    await ensureModelSelected(targetModel);
-
-    // 4. Locate chat input textarea
-    const textarea = queryFallback(SELECTORS.chatTextarea);
-    if (!textarea) {
-      throw { code: "duck_ui_changed", message: "Could not find prompt textarea in Duck.ai chat interface." };
-    }
-
-    // 5. Type serialized prompt
-    await setPromptValue(textarea, prompt);
-    await new Promise(r => setTimeout(r, 200));
-
-    // 6. Submit prompt
-    await submitPrompt(textarea);
-
-    // 7. Observe streaming response
-    await observeStreamingResponse(requestId);
-
-  } catch (err) {
-    const errorCode = err.code || "browser_job_failed";
-    const errorMessage = err.message || String(err);
-    chrome.runtime.sendMessage({
-      type: "JOB_ERROR",
-      payload: {
-        request_id: requestId,
-        code: errorCode,
-        message: errorMessage
-      }
-    });
-  } finally {
-    if (currentActiveJob && currentActiveJob.observer) {
-      currentActiveJob.observer.disconnect();
-    }
-    currentActiveJob = null;
-  }
-}
-
-// Find the assistant response element in the DOM
-function findLatestResponseContainer() {
-  // 1. Active response element with attribute data-activeresponse
-  const activeEl = queryFallback(SELECTORS.activeResponse);
-  if (activeEl) return activeEl;
-
-  // 2. Element containing the copy response button
-  const copyBtns = document.querySelectorAll('button[data-copyairesponse="true"]');
-  if (copyBtns.length > 0) {
-    const latestBtn = copyBtns[copyBtns.length - 1];
-    return latestBtn.closest('[data-activeresponse]') ||
-           latestBtn.closest('article') ||
-           latestBtn.parentElement?.parentElement ||
-           latestBtn;
   }
 
-  // 3. Last message article or conversation turn
-  const articles = document.querySelectorAll('article, [data-testid="conversation-turn"]');
-  if (articles.length > 0) {
-    return articles[articles.length - 1];
-  }
+  // Submit prompt via button, form requestSubmit, or Enter key
+  async function submitPrompt(textarea) {
+    logDiag("Submitting prompt...");
 
-  return null;
-}
-
-// Extract clean Markdown/text from assistant response container
-function extractResponseText(container) {
-  if (!container) return "";
-  const cloned = container.cloneNode(true);
-
-  // Remove toolbar buttons, headers, action bars, icons
-  cloned.querySelectorAll('button, [data-message-actions], header, svg, [aria-hidden="true"]').forEach(el => el.remove());
-
-  return (cloned.innerText || cloned.textContent || "").trim();
-}
-
-// Observe incremental streaming output and detect completion
-async function observeStreamingResponse(requestId) {
-  const startTime = Date.now();
-  let responseContainer = null;
-  let seenText = "";
-  let lastSentLength = 0;
-
-  // Poll up to 20s for generation to start
-  while (Date.now() - startTime < 20000) {
-    if (currentActiveJob?.cancelled) return;
-
-    if (queryFallback(SELECTORS.usageLimitBanner)) {
-      throw { code: "duck_rate_limited", message: "Duck.ai usage limit triggered upon prompt submission." };
+    // Wait up to 1500ms for Send button to become enabled
+    let sendBtn = null;
+    const startWait = Date.now();
+    while (Date.now() - startWait < 1500) {
+      sendBtn = queryFallback(SELECTORS.sendButton);
+      if (sendBtn && !sendBtn.disabled) break;
+      await new Promise(r => setTimeout(r, 100));
     }
 
-    // Check if stop button appeared (indicates generation in progress)
-    const stopBtn = queryFallback(SELECTORS.stopButton);
-    if (stopBtn) {
-      responseContainer = findLatestResponseContainer() || document.body;
-      break;
+    if (sendBtn && !sendBtn.disabled) {
+      logDiag("Clicking active Send button...");
+      sendBtn.click();
+      return;
     }
 
-    // Check if active response element appeared
-    responseContainer = findLatestResponseContainer();
-    if (responseContainer) {
-      const initialText = extractResponseText(responseContainer);
-      if (initialText.length > 0) {
-        break;
-      }
-    }
-
-    await new Promise(r => setTimeout(r, 200));
-  }
-
-  if (!responseContainer) {
-    throw { code: "duck_ui_changed", message: "Generation did not start within 20 seconds. Ensure prompt was submitted." };
-  }
-
-  // Set up MutationObserver and completion checker
-  await new Promise((resolve) => {
-    let checkInterval = null;
-    let idleStreak = 0;
-
-    const onTextUpdate = () => {
-      if (currentActiveJob?.cancelled) {
-        cleanup();
+    // Fallback 1: HTML5 Form requestSubmit
+    const form = textarea.closest('form') || document.querySelector('form[data-chat-footer="true"]');
+    if (form && typeof form.requestSubmit === 'function') {
+      try {
+        logDiag("Invoking form.requestSubmit()...");
+        form.requestSubmit(sendBtn || undefined);
         return;
+      } catch (e) {
+        logDiag("form.requestSubmit failed: " + e.message);
       }
+    }
 
-      // Re-query latest container in case of DOM restructuring
-      const currentContainer = findLatestResponseContainer() || responseContainer;
-      const currentText = extractResponseText(currentContainer);
+    // Fallback 2: KeyboardEvent simulation
+    logDiag("Dispatching Enter key event fallback...");
+    textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    textarea.dispatchEvent(new KeyboardEvent('keypress', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    textarea.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+  }
 
-      if (currentText.length > lastSentLength) {
-        const delta = currentText.slice(lastSentLength);
-        lastSentLength = currentText.length;
-        seenText = currentText;
+  // Execute prompt job inside Duck.ai tab
+  async function executePromptJob(requestId, prompt, targetModel) {
+    if (currentActiveJob) {
+      throw { code: "browser_job_failed", message: "Another browser job is currently active in this tab." };
+    }
 
-        chrome.runtime.sendMessage({
-          type: "JOB_CHUNK",
-          payload: {
-            request_id: requestId,
-            delta: delta
-          }
-        });
-      }
+    currentActiveJob = {
+      requestId,
+      cancelled: false,
+      observer: null
     };
 
-    const cleanup = () => {
-      if (currentActiveJob?.observer) {
+    logDiag(`Starting job execution for ${requestId}`);
+
+    try {
+      // 1. Check for terms / onboarding
+      const onboardingBtn = queryFallback(SELECTORS.onboardingAgreeButton);
+      if (onboardingBtn) {
+        try {
+          onboardingBtn.click();
+          await new Promise(r => setTimeout(r, 400));
+        } catch (e) {
+          throw { code: "duck_auth_required", message: "Please accept Duck.ai terms in the open tab." };
+        }
+      }
+
+      // 2. Check for usage limit banner
+      const usageBanner = queryFallback(SELECTORS.usageLimitBanner);
+      if (usageBanner) {
+        throw { code: "duck_rate_limited", message: "Duck.ai usage limit or cooldown banner is currently active." };
+      }
+
+      // 3. Ensure target model (or default available model)
+      await ensureModelSelected(targetModel);
+
+      // 4. Locate chat input textarea
+      const textarea = queryFallback(SELECTORS.chatTextarea);
+      if (!textarea) {
+        throw { code: "duck_ui_changed", message: "Could not find prompt textarea in Duck.ai chat interface." };
+      }
+
+      // 5. Type serialized prompt
+      logDiag(`Typing prompt (${prompt.length} chars)...`);
+      await setPromptValue(textarea, prompt);
+      await new Promise(r => setTimeout(r, 200));
+
+      // 6. Submit prompt
+      await submitPrompt(textarea);
+
+      // 7. Observe streaming response
+      await observeStreamingResponse(requestId);
+
+    } catch (err) {
+      const errorCode = err.code || "browser_job_failed";
+      const errorMessage = err.message || String(err);
+      logDiag(`Job failed with error: [${errorCode}] ${errorMessage}`);
+      chrome.runtime.sendMessage({
+        type: "JOB_ERROR",
+        payload: {
+          request_id: requestId,
+          code: errorCode,
+          message: errorMessage
+        }
+      });
+    } finally {
+      if (currentActiveJob && currentActiveJob.observer) {
         currentActiveJob.observer.disconnect();
       }
-      if (checkInterval) {
-        clearInterval(checkInterval);
+      currentActiveJob = null;
+    }
+  }
+
+  // Find the assistant response element in the DOM
+  function findLatestResponseContainer() {
+    // 1. Active response element with attribute data-activeresponse
+    const activeEl = queryFallback(SELECTORS.activeResponse);
+    if (activeEl) return activeEl;
+
+    // 2. Element containing the copy response button
+    const copyBtns = document.querySelectorAll('button[data-copyairesponse="true"]');
+    if (copyBtns.length > 0) {
+      const latestBtn = copyBtns[copyBtns.length - 1];
+      return latestBtn.closest('[data-activeresponse]') ||
+             latestBtn.closest('article') ||
+             latestBtn.parentElement?.parentElement ||
+             latestBtn;
+    }
+
+    // 3. Last message article or conversation turn
+    const articles = document.querySelectorAll('article, [data-testid="conversation-turn"]');
+    if (articles.length > 0) {
+      return articles[articles.length - 1];
+    }
+
+    return null;
+  }
+
+  // Extract clean Markdown/text from assistant response container
+  function extractResponseText(container) {
+    if (!container) return "";
+    const cloned = container.cloneNode(true);
+
+    // Remove toolbar buttons, headers, action bars, icons
+    cloned.querySelectorAll('button, [data-message-actions], header, svg, [aria-hidden="true"]').forEach(el => el.remove());
+
+    return (cloned.innerText || cloned.textContent || "").trim();
+  }
+
+  // Observe incremental streaming output and detect completion
+  async function observeStreamingResponse(requestId) {
+    logDiag("Waiting for generation to begin...");
+    const startTime = Date.now();
+    let responseContainer = null;
+    let seenText = "";
+    let lastSentLength = 0;
+
+    // Poll up to 25s for generation to start
+    while (Date.now() - startTime < 25000) {
+      if (currentActiveJob?.cancelled) return;
+
+      if (queryFallback(SELECTORS.usageLimitBanner)) {
+        throw { code: "duck_rate_limited", message: "Duck.ai usage limit triggered upon prompt submission." };
       }
-    };
 
-    currentActiveJob.observer = new MutationObserver(() => {
-      onTextUpdate();
-    });
-
-    currentActiveJob.observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      characterData: true
-    });
-
-    // Poller to detect completion
-    checkInterval = setInterval(() => {
-      if (currentActiveJob?.cancelled) {
-        cleanup();
-        resolve();
-        return;
-      }
-
-      onTextUpdate();
-
+      // Check if stop button appeared (indicates generation in progress)
       const stopBtn = queryFallback(SELECTORS.stopButton);
-      const activeResp = queryFallback(SELECTORS.activeResponse);
-      const isGenerating = !!stopBtn || (activeResp && (activeResp.getAttribute("data-activeresponse") === "true" || activeResp.getAttribute("data-activeresponse") === "active"));
-      const copyBtn = queryFallback(SELECTORS.copyButton);
+      if (stopBtn) {
+        logDiag("Stop button detected - model generation is in progress!");
+        responseContainer = findLatestResponseContainer() || document.body;
+        break;
+      }
 
-      // Finished when stop button is gone and text is stable, or copy button is present
-      if (!isGenerating && seenText.length > 0) {
-        idleStreak++;
-        if (idleStreak >= 3 || copyBtn) { // ~600ms stable or copy button appeared
+      // Check if active response element appeared
+      responseContainer = findLatestResponseContainer();
+      if (responseContainer) {
+        const initialText = extractResponseText(responseContainer);
+        if (initialText.length > 0) {
+          logDiag("Active response container detected with initial content.");
+          break;
+        }
+      }
+
+      await new Promise(r => setTimeout(r, 200));
+    }
+
+    if (!responseContainer) {
+      throw { code: "duck_ui_changed", message: "Generation did not start within 25 seconds. Ensure prompt was submitted." };
+    }
+
+    // Set up MutationObserver and completion checker
+    await new Promise((resolve) => {
+      let checkInterval = null;
+      let idleStreak = 0;
+      const generationStartTime = Date.now();
+
+      const onTextUpdate = () => {
+        if (currentActiveJob?.cancelled) {
           cleanup();
+          return;
+        }
+
+        // Re-query latest container in case of DOM restructuring
+        const currentContainer = findLatestResponseContainer() || responseContainer;
+        const currentText = extractResponseText(currentContainer);
+
+        if (currentText.length > lastSentLength) {
+          const delta = currentText.slice(lastSentLength);
+          lastSentLength = currentText.length;
+          seenText = currentText;
+
           chrome.runtime.sendMessage({
-            type: "JOB_COMPLETE",
+            type: "JOB_CHUNK",
             payload: {
               request_id: requestId,
-              full_text: seenText,
-              finish_reason: "stop"
+              delta: delta
             }
           });
+        }
+      };
+
+      const cleanup = () => {
+        if (currentActiveJob?.observer) {
+          currentActiveJob.observer.disconnect();
+        }
+        if (checkInterval) {
+          clearInterval(checkInterval);
+        }
+      };
+
+      currentActiveJob.observer = new MutationObserver(() => {
+        onTextUpdate();
+      });
+
+      currentActiveJob.observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true
+      });
+
+      // Poller to detect completion
+      checkInterval = setInterval(() => {
+        if (currentActiveJob?.cancelled) {
+          cleanup();
+          resolve();
+          return;
+        }
+
+        onTextUpdate();
+
+        const stopBtn = queryFallback(SELECTORS.stopButton);
+        const activeResp = queryFallback(SELECTORS.activeResponse);
+        const isGenerating = !!stopBtn || (activeResp && (activeResp.getAttribute("data-activeresponse") === "true" || activeResp.getAttribute("data-activeresponse") === "active"));
+        const copyBtn = queryFallback(SELECTORS.copyButton);
+
+        // Finished when stop button is gone and text is stable, or copy button is present
+        if (!isGenerating && seenText.length > 0) {
+          idleStreak++;
+          if (idleStreak >= 3 || copyBtn) { // ~600ms stable or copy button appeared
+            logDiag(`Generation completed. Total response length: ${seenText.length} chars.`);
+            cleanup();
+            chrome.runtime.sendMessage({
+              type: "JOB_COMPLETE",
+              payload: {
+                request_id: requestId,
+                full_text: seenText,
+                finish_reason: "stop"
+              }
+            });
+            resolve();
+          }
+        } else {
+          idleStreak = 0;
+        }
+
+        // Safety timeout: 120s max generation time
+        if (Date.now() - generationStartTime > 120000) {
+          logDiag("Generation exceeded 120s safety limit. Terminating observation.");
+          cleanup();
+          if (seenText.length > 0) {
+            chrome.runtime.sendMessage({
+              type: "JOB_COMPLETE",
+              payload: {
+                request_id: requestId,
+                full_text: seenText,
+                finish_reason: "length"
+              }
+            });
+          } else {
+            chrome.runtime.sendMessage({
+              type: "JOB_ERROR",
+              payload: {
+                request_id: requestId,
+                code: "browser_job_failed",
+                message: "Generation timed out without producing text."
+              }
+            });
+          }
           resolve();
         }
-      } else {
-        idleStreak = 0;
-      }
-    }, 200);
-  });
-}
-
-// Listen for messages from background service worker
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.type === "CHECK_STATUS") {
-    sendResponse(inspectStatus());
-    return true;
-  }
-
-  if (message.type === "ENSURE_FRESH_CHAT") {
-    ensureFreshChat().then(fresh => {
-      sendResponse({ fresh });
-    }).catch(() => {
-      sendResponse({ fresh: false });
+      }, 200);
     });
-    return true;
   }
 
-  if (message.type === "EXECUTE_JOB") {
-    const { request_id, prompt, model } = message.payload;
-    executePromptJob(request_id, prompt, model);
-    sendResponse({ started: true });
-    return true;
-  }
-
-  if (message.type === "CANCEL_JOB") {
-    const { request_id } = message.payload;
-    if (currentActiveJob && currentActiveJob.requestId === request_id) {
-      currentActiveJob.cancelled = true;
-      const stopBtn = queryFallback(SELECTORS.stopButton);
-      if (stopBtn) stopBtn.click();
+  // Listen for messages from background service worker
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.type === "CHECK_STATUS") {
+      sendResponse(inspectStatus());
+      return true;
     }
-    sendResponse({ cancelled: true });
-    return true;
-  }
-});
 
-// Periodic status broadcast to background
-setInterval(() => {
-  try {
-    const status = inspectStatus();
-    chrome.runtime.sendMessage({
-      type: "STATUS_UPDATE",
-      payload: status
-    });
-  } catch (e) {}
-}, 5000);
+    if (message.type === "ENSURE_FRESH_CHAT") {
+      ensureFreshChat().then(fresh => {
+        sendResponse({ fresh });
+      }).catch(() => {
+        sendResponse({ fresh: false });
+      });
+      return true;
+    }
+
+    if (message.type === "EXECUTE_JOB") {
+      const { request_id, prompt, model } = message.payload;
+      executePromptJob(request_id, prompt, model);
+      sendResponse({ started: true });
+      return true;
+    }
+
+    if (message.type === "CANCEL_JOB") {
+      const { request_id } = message.payload;
+      if (currentActiveJob && currentActiveJob.requestId === request_id) {
+        currentActiveJob.cancelled = true;
+        const stopBtn = queryFallback(SELECTORS.stopButton);
+        if (stopBtn) stopBtn.click();
+      }
+      sendResponse({ cancelled: true });
+      return true;
+    }
+  });
+
+  // Periodic status broadcast to background
+  setInterval(() => {
+    try {
+      const status = inspectStatus();
+      chrome.runtime.sendMessage({
+        type: "STATUS_UPDATE",
+        payload: status
+      });
+    } catch (e) {}
+  }, 5000);
+
+  logDiag("Content script initialized and ready for commands.");
+})();

@@ -144,6 +144,11 @@ class ExtensionChannelManager:
         elif msg_type == "PONG":
             pass
 
+        elif msg_type == "LOG":
+            level = payload.get("level", "info")
+            msg = payload.get("message", "")
+            logger.info("[Extension] %s", msg)
+
         elif msg_type == "JOB_CHUNK":
             req_id = payload.get("request_id")
             delta = payload.get("delta", "")

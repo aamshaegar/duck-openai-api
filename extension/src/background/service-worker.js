@@ -28,6 +28,15 @@ let state = {
   lastError: null
 };
 
+// Send diagnostic log to console and backend
+function logDiag(message) {
+  console.log("[DuckBridge SW]", message);
+  sendToBackend({
+    type: "LOG",
+    payload: { level: "info", message: "[SW] " + message }
+  });
+}
+
 // Retrieve configuration from local storage
 async function getConfig() {
   const data = await chrome.storage.local.get(['duck_bridge_ws_url', 'duck_bridge_auth_secret']);
@@ -38,11 +47,11 @@ async function getConfig() {
 }
 
 // Wait for a tab to reach 'complete' loading status
-function waitForTabLoaded(tabId, timeoutMs = 15000) {
+function waitForTabLoaded(tabId, timeoutMs = 10000) {
   return new Promise((resolve) => {
     let timer = null;
-    const listener = (updatedTabId, changeInfo) => {
-      if (updatedTabId === tabId && changeInfo.status === 'complete') {
+    const listener = (updatedTabId, changeInfo, tab) => {
+      if (updatedTabId === tabId && (changeInfo.status === 'complete' || (tab && tab.status === 'complete'))) {
         chrome.tabs.onUpdated.removeListener(listener);
         if (timer) clearTimeout(timer);
         resolve(true);
@@ -70,9 +79,9 @@ async function findDuckAiTab() {
 async function getOrCreateDuckAiTab() {
   let tab = await findDuckAiTab();
   if (!tab || !tab.id) {
-    console.log("[DuckBridge] No active Duck.ai tab found. Opening https://duck.ai/ ...");
+    logDiag("No active Duck.ai tab found. Opening https://duck.ai/ ...");
     tab = await chrome.tabs.create({ url: 'https://duck.ai/', active: true });
-    await waitForTabLoaded(tab.id);
+    await waitForTabLoaded(tab.id, 10000);
     await new Promise(r => setTimeout(r, 600));
   }
   return tab;
@@ -92,7 +101,7 @@ async function ensureContentScriptInjected(tabId) {
       await new Promise(r => setTimeout(r, 300));
       return true;
     } catch (injectErr) {
-      console.warn("[DuckBridge] Failed to inject content script:", injectErr);
+      logDiag("Failed to inject content script: " + injectErr.message);
       return false;
     }
   }
@@ -105,17 +114,17 @@ async function prepareFreshChatTab(tabId) {
   try {
     const res = await chrome.tabs.sendMessage(tabId, { type: "ENSURE_FRESH_CHAT" });
     if (res && res.fresh) {
-      console.log("[DuckBridge] Tab was already fresh or successfully reset to new chat.");
+      logDiag("Tab is already fresh or was successfully reset via New Chat controls.");
       return true;
     }
   } catch (e) {
-    // If messaging fails, fall back to navigation below
+    logDiag("ENSURE_FRESH_CHAT check failed: " + e.message);
   }
 
-  console.log("[DuckBridge] Reloading tab to https://duck.ai/ to guarantee pristine new chat...");
-  await chrome.tabs.update(tabId, { url: 'https://duck.ai/' });
-  await waitForTabLoaded(tabId);
-  await new Promise(r => setTimeout(r, 600));
+  logDiag("Reloading Duck.ai tab to guarantee clean conversation state...");
+  await chrome.tabs.reload(tabId);
+  await waitForTabLoaded(tabId, 10000);
+  await new Promise(r => setTimeout(r, 500));
   await ensureContentScriptInjected(tabId);
   return true;
 }
@@ -124,7 +133,6 @@ async function prepareFreshChatTab(tabId) {
 function startKeepAlive() {
   stopKeepAlive();
   keepAliveTimer = setInterval(() => {
-    // Keep-alive heartbeat via storage ping
     chrome.storage.local.get(['_keepalive'], () => {});
     if (websocket && websocket.readyState === WebSocket.OPEN) {
       websocket.send(JSON.stringify({ type: "PONG", timestamp: Date.now() }));
@@ -263,6 +271,7 @@ async function handleBackendMessage(message) {
     const { request_id, prompt, model } = payload;
     state.currentJobId = request_id;
     startKeepAlive();
+    logDiag(`START_JOB received for ${request_id}`);
 
     try {
       const tab = await getOrCreateDuckAiTab();
@@ -273,13 +282,14 @@ async function handleBackendMessage(message) {
       // Guarantee clean session: open new chat so previous context does not affect results
       await prepareFreshChatTab(tab.id);
 
+      logDiag(`Dispatching EXECUTE_JOB to tab ${tab.id}`);
       await chrome.tabs.sendMessage(tab.id, {
         type: "EXECUTE_JOB",
         payload: { request_id, prompt, model }
       });
 
     } catch (err) {
-      console.error("[DuckBridge] Failed to start job in Duck.ai tab:", err);
+      logDiag(`Failed to start job: ${err.message}`);
       sendToBackend({
         type: "JOB_ERROR",
         payload: {
@@ -316,7 +326,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const type = message.type;
   const payload = message.payload || {};
 
+  if (type === "LOG") {
+    sendToBackend(message);
+    sendResponse({ logged: true });
+    return true;
+  }
+
   if (type === "JOB_CHUNK" || type === "JOB_COMPLETE" || type === "JOB_ERROR") {
+    logDiag(`Relaying ${type} for ${payload.request_id || 'unknown'}`);
     if (type === "JOB_COMPLETE" || type === "JOB_ERROR") {
       state.currentJobId = null;
       stopKeepAlive();
