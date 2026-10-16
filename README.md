@@ -97,19 +97,13 @@ source .venv/bin/activate
 pip install -r backend/requirements.txt
 ```
 
-### 2. Chrome Extension Build & Load
+### 2. Load Chrome Extension
 
-1. Run the build script to validate the extension files and generate the distribution package:
-   ```bash
-   ./scripts/build-extension.sh
-   # Or using make:
-   make build
-   ```
-2. Open Google Chrome and navigate to `chrome://extensions`.
-3. Enable **Developer mode** (toggle in the top-right corner).
-4. Click **Load unpacked** (top-left).
-5. Select the `extension/` directory from this project (`/Users/erfan/Projects/duck-ai/extension`).
-6. The **Duck.ai GPT-6 Luna Bridge** extension icon will appear in your Chrome toolbar.
+1. Open Google Chrome and navigate to `chrome://extensions`.
+2. Enable **Developer mode** (toggle in the top-right corner).
+3. Click **Load unpacked** (top-left).
+4. Select the `extension/` directory from this project (`/Users/erfan/Projects/duck-ai/extension`).
+5. The **Duck.ai GPT-6 Luna Bridge** extension icon will appear in your Chrome toolbar.
 
 ---
 

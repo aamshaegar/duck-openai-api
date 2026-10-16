@@ -1,15 +1,12 @@
-.PHONY: all run test build clean
+.PHONY: all run test clean
 
-all: build
+all: test
 
 run:
 	@./scripts/start.sh
 
 test:
 	@./scripts/test.sh
-
-build:
-	@./scripts/build-extension.sh
 
 clean:
 	rm -rf dist/ .pytest_cache/ htmlcov/
