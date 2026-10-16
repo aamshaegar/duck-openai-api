@@ -131,6 +131,13 @@ async def health_check(request: Request) -> HealthzResponse:
         details=details
     )
 
+@app.post("/debug/reload-extension")
+async def trigger_reload_extension():
+    if not extension_channel.is_connected:
+        return JSONResponse(status_code=503, content={"error": "Extension not connected"})
+    await extension_channel.send_message({"type": "RELOAD_EXTENSION"})
+    return {"status": "reload_signal_sent"}
+
 @app.websocket("/ws/extension")
 async def extension_websocket(
     websocket: WebSocket,
