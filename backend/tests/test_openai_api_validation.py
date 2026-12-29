@@ -9,6 +9,7 @@ def client():
 
 def test_unsupported_model(client):
     settings = app.state.settings
+    settings.agent_mode = False
     response = client.post(
         "/v1/chat/completions",
         headers={"Authorization": f"Bearer {settings.duck_bridge_api_key}"},
@@ -23,6 +24,7 @@ def test_unsupported_model(client):
 
 def test_reject_tools_parameter(client):
     settings = app.state.settings
+    settings.agent_mode = False
     response = client.post(
         "/v1/chat/completions",
         headers={"Authorization": f"Bearer {settings.duck_bridge_api_key}"},
@@ -39,6 +41,7 @@ def test_reject_tools_parameter(client):
 
 def test_reject_functions_parameter(client):
     settings = app.state.settings
+    settings.agent_mode = False
     response = client.post(
         "/v1/chat/completions",
         headers={"Authorization": f"Bearer {settings.duck_bridge_api_key}"},
@@ -54,6 +57,7 @@ def test_reject_functions_parameter(client):
 
 def test_reject_sampling_in_strict_mode(client):
     settings = app.state.settings
+    settings.agent_mode = False
     settings.strict_compatibility_mode = True
 
     response = client.post(

@@ -118,11 +118,9 @@ Configure your Claude Code or other CLI tool to use `http://127.0.0.1:20128` as 
 ## 4. Important Compatibility Constraints for Clients & Agents
 
 > [!WARNING]
-> **No Native Tool / Function Calling**:
-> Duck.ai's free GPT-6 Luna interface does not support OpenAI function calling, tool use, or structured JSON Schema outputs.
-> Clients (such as autonomous coding agents like Cline or Cursor Composer) that require native tool calling (`tools: [...]`) cannot execute automated file modifications through this model.
-> Requests containing `tools` or `tool_choice` will be honestly rejected with HTTP 400 (`unsupported_feature`).
-> Use this bridge for **chat completions, code explanation, drafting, and interactive text reasoning**.
+> **Tool calling is emulated**:
+> Duck.ai has no native tool support. By default, requests with `tools` are rejected with HTTP 400 (`unsupported_feature`).
+> Start the bridge with `make agent` to accept them. The model then asks for tools in a text format that the bridge converts, which is less reliable than native support. See "Use Agent mode" in the README.
 
 > [!NOTE]
 > **Text Only**:

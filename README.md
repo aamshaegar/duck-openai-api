@@ -1,345 +1,295 @@
-# Duck.ai GPT-6 Luna → OpenAI-Compatible API Bridge for 9Router
+# Duck.ai Bridge for Continue
 
-A local, privacy-preserving bridge that exposes Duck.ai's free **GPT-6 Luna** model through a standard OpenAI-compatible API endpoint (`/v1/chat/completions`, `/v1/models`) and connects it seamlessly to **9Router**.
+Use **GPT-6 Luna** from [Duck.ai](https://duck.ai) inside your code editor, through the [Continue](https://github.com/continuedev/continue) extension.
 
----
-
-## Table of Contents
-
-- [Overview](#overview)
-- [Architecture & How It Works](#architecture--how-it-works)
-- [Prerequisites](#prerequisites)
-- [Installation](#installation)
-  - [1. Backend Setup](#1-backend-setup)
-  - [2. Chrome Extension Build & Load](#2-chrome-extension-build--load)
-- [Configuration](#configuration)
-  - [Backend Configuration (`.env`)](#backend-configuration-env)
-  - [Extension Configuration](#extension-configuration)
-- [Running the Bridge](#running-the-bridge)
-  - [Step 1: Start the Backend](#step-1-start-the-backend)
-  - [Step 2: Prepare the Duck.ai Browser Tab](#step-2-prepare-the-duckai-browser-tab)
-  - [Step 3: Connect Extension](#step-3-connect-extension)
-- [API Reference & Usage Examples](#api-reference--usage-examples)
-  - [1. Health Check (`GET /healthz`)](#1-health-check-get-healthz)
-  - [2. List Models (`GET /v1/models`)](#2-list-models-get-v1models)
-  - [3. Non-Streaming Chat Completion (`POST /v1/chat/completions`)](#3-non-streaming-chat-completion-post-v1chatcompletions)
-  - [4. Streaming Chat Completion (`stream: true`)](#4-streaming-chat-completion-stream-true)
-- [9Router Integration Guide](#9router-integration-guide)
-- [Running Automated Tests](#running-automated-tests)
-- [Known Limitations & Honest Compatibility](#known-limitations--honest-compatibility)
-- [Troubleshooting & Diagnostics](#troubleshooting--diagnostics)
-- [Security & Privacy](#security--privacy)
-
----
-
-## Overview
-
-DuckDuckGo AI Chat (`duck.ai`) offers privacy-preserving access to LLMs, including OpenAI's **GPT-6 Luna** on its free tier with zero account required. However, Duck.ai does not offer a public developer API.
-
-This project creates a local bridge using:
-1. **Python FastAPI Backend (`backend/`)**: Runs locally on `127.0.0.1:8787`, authenticates API requests, serializes conversation history, manages an asynchronous queue, and emits OpenAI-compliant SSE streams.
-2. **Chrome Manifest V3 Extension (`extension/`)**: Injected into your active Duck.ai browser tab, controls visible UI controls, verifies the active model, types prompts, observes generated text incrementally via a `MutationObserver`, and detects rate limits and errors.
-
----
-
-## Architecture & How It Works
+The bridge runs on your computer and offers a standard OpenAI-compatible API, so other clients that speak it work too, such as [9Router](docs/9router-setup.md).
 
 ```
-[9Router / Client] 
-       │ (HTTP: Bearer Auth)
-       ▼
-[FastAPI Backend :8787] 
-       │ (Queue: 1 Active Job)
-       │ (WebSocket: Token Auth)
-       ▼
-[Chrome MV3 Extension] 
-       │ (DOM Automation)
-       ▼
-[Duck.ai Tab (GPT-6 Luna)]
+Continue (VS Code / VSCodium)
+   │  HTTP, port 8787
+   ▼
+Bridge backend (Python)
+   │  WebSocket
+   ▼
+Browser extension  ──►  Duck.ai tab
 ```
 
-- **Single Active Browser Job**: Enforced via `asyncio.Semaphore(1)` to eliminate race conditions in the browser tab.
-- **Fresh Chat Isolation**: Every API request initiates a fresh Duck.ai chat to prevent prompt bleed across requests.
-- **Transcript Serialization**: Multi-turn history (system instructions, user turns, assistant turns) is clearly compiled into a structured prompt for single-turn UI execution.
-- **Real-Time Streaming**: Incremental DOM text updates are streamed as Server-Sent Events (SSE) `chat.completion.chunk` payloads ending in `data: [DONE]`.
+## Contents
 
----
+1. [Two modes: chat and agent](#1-two-modes-chat-and-agent)
+2. [Install](#2-install)
+3. [Start the bridge](#3-start-the-bridge)
+4. [Set up Continue](#4-set-up-continue)
+5. [Use Chat mode](#5-use-chat-mode)
+6. [Use Agent mode](#6-use-agent-mode)
+7. [Settings](#7-settings)
+8. [Troubleshooting](#8-troubleshooting)
+9. [Limits, safety and privacy](#9-limits-safety-and-privacy)
+10. [API examples](#10-api-examples)
+11. [Development](#11-development)
 
-## Prerequisites
+## 1. Two modes: chat and agent
 
-- **macOS** (Apple Silicon or Intel), Linux, or Windows.
-- **Python 3.11+** (Python 3.13 tested).
-- **Google Chrome** (or Chromium-based browser like Brave, Edge).
-- Optional: `uv` (recommended for fast Python virtual environments) or standard `pip`.
-- **9Router** (v0.5.x+) running locally (e.g. at `http://127.0.0.1:20128`).
+| | Chat | Agent |
+|---|---|---|
+| **Start with** | `make run` | `make agent` |
+| **What it does** | Answers questions and writes code for you to apply | Finds, reads, creates and edits files, and runs commands |
+| **What it sees** | Only what you attach with `@` | Any project file it asks to read |
+| **Mode to pick in Continue** | Chat | Agent, or Plan for read-only |
+| **Duck.ai requests used** | One per message | One per step, often 4 to 10 per task |
 
----
+`make agent` also handles Chat, so you can leave it running for both.
 
-## Installation
+## 2. Install
 
-### 1. Backend Setup
+You need:
 
-Clone or navigate to the repository:
+- Linux or macOS (on Windows, use WSL for the backend)
+- Python 3.11 or newer, Git and `make`
+- Chrome, Chromium, Brave or Edge
+- VS Code or VSCodium
+
+### Download and configure
+
 ```bash
-cd /Users/erfan/Projects/duck-ai
-```
-
-Create a virtual environment and install dependencies:
-```bash
-# Using uv (fastest):
-uv venv .venv
-source .venv/bin/activate
-uv pip install -r backend/requirements.txt
-
-# Or using standard python:
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r backend/requirements.txt
-```
-
-### 2. Load Chrome Extension
-
-1. Open Google Chrome and navigate to `chrome://extensions`.
-2. Enable **Developer mode** (toggle in the top-right corner).
-3. Click **Load unpacked** (top-left).
-4. Select the `extension/` directory from this project (`/Users/erfan/Projects/duck-ai/extension`).
-5. The **Duck.ai GPT-6 Luna Bridge** extension icon will appear in your Chrome toolbar.
-
----
-
-## Configuration
-
-### Backend Configuration (`.env`)
-
-Copy the example configuration:
-```bash
+git clone -b continue-integration https://github.com/aamshaegar/duckai-openai-api.git
+cd duckai-openai-api
 cp backend/.env.example .env
 ```
 
-Settings in `.env`:
+Create two random values by running this twice:
+
+```bash
+python3 -c "import secrets; print(secrets.token_hex(24))"
+```
+
+Put them in `.env`:
+
 ```ini
-DUCK_BRIDGE_HOST=127.0.0.1
-DUCK_BRIDGE_PORT=8787
-
-# Set your desired API Key (used by 9Router / curl):
-DUCK_BRIDGE_API_KEY=sk-duck-bridge-mysecretkey
-
-# Set your desired Extension Auth Secret:
-EXTENSION_AUTH_SECRET=my-extension-secret-token
-
-QUEUE_MAX_SIZE=50
-REQUEST_TIMEOUT_SECONDS=180
-MIN_REQUEST_INTERVAL_SECONDS=2.0
-STRICT_COMPATIBILITY_MODE=true
+DUCK_BRIDGE_API_KEY=first-value
+EXTENSION_AUTH_SECRET=second-value
 ```
 
-*(Note: If left blank or left at the placeholder values, the backend will automatically generate cryptographically random keys on startup and print them in the terminal.)*
+Continue uses the first. The browser extension uses the second. Keep both private. If you leave the example values, the bridge makes up new ones at every start and you have to re-enter them each time.
 
-### Extension Configuration
+### Add the browser extension
 
-1. In Chrome, click the **Duck.ai Bridge** extension icon.
-2. Click **Settings** (or right-click extension icon → **Options**).
-3. Verify or enter:
-   - **Backend WebSocket URL**: `ws://127.0.0.1:8787/ws/extension`
-   - **Extension Authentication Secret**: Must match your `EXTENSION_AUTH_SECRET`.
-4. Click **Save Settings**.
+1. Open `chrome://extensions` and turn on **Developer mode**.
+2. Click **Load unpacked** and select this project's `extension` folder.
+3. Click the extension's icon, then **Settings**.
+4. Enter your `EXTENSION_AUTH_SECRET` and click **Save Settings**.
 
----
+Load only one version of this extension. Two at once keep disconnecting each other.
 
-## Running the Bridge
+## 3. Start the bridge
 
-### Step 1: Start the Backend
+1. In the project folder, run one of these and leave the terminal open. The first start also installs what it needs.
+
+   ```bash
+   make run      # chat only
+   make agent    # chat and agent
+   ```
+
+2. Open <https://duck.ai>, accept the terms if asked, and select **GPT-6 Luna**. Leave the tab open.
+3. Check the connection from another terminal:
+
+   ```bash
+   curl http://127.0.0.1:8787/healthz
+   ```
+
+   You want to see `"current_state":"ready"`.
+
+To stop the bridge, press `Ctrl+C` in its terminal.
+
+## 4. Set up Continue
+
+1. In your editor, press `Ctrl+Shift+X`, search for **Continue** and install it.
+2. Open `~/.continue/config.yaml` and use this, with your own key:
+
+   ```yaml
+   name: Local Config
+   version: 1.0.0
+   schema: v1
+   models:
+     - name: Duck.ai GPT-6 Luna
+       provider: openai
+       model: gpt-6-luna
+       useResponsesApi: false
+       apiBase: http://127.0.0.1:8787/v1
+       apiKey: YOUR_DUCK_BRIDGE_API_KEY
+       roles: [chat, edit]
+       defaultCompletionOptions:
+         contextLength: 8000
+         maxTokens: 2000
+   context:
+     - provider: file
+     - provider: currentFile
+     - provider: code
+     - provider: diff
+     - provider: terminal
+     - provider: problems
+   ```
+
+   `useResponsesApi: false` is required. Without it, Continue shows `{"detail":"Not Found"}`.
+
+3. Press `Ctrl+Shift+P` and run **Developer: Reload Window**.
+4. In Continue's settings, turn off **Enable Session Titles**. It sends an extra Duck.ai request to name each chat.
+
+**Chat on the right, code on the left:** right-click the Continue icon and choose **Move To → Secondary Side Bar**. `Ctrl+Alt+B` shows or hides it.
+
+To use a local model from LM Studio as well, see the [user guide](docs/user-guide.pdf).
+
+## 5. Use Chat mode
+
+Select **Chat** under Continue's message box.
+
+- **Ask about a file:** type `@`, choose the file and write your question.
+- **Use the answer:** open the file to change, click **Apply** above the code block, and review the changes.
+- **Edit selected code:** select it, press `Ctrl+I` and describe the change.
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+L` | Open chat, with any selected code attached |
+| `Ctrl+I` | Edit the selected code |
+| `Ctrl+Shift+Enter` | Accept all changes |
+| `Ctrl+Shift+Backspace` | Reject all changes |
+
+## 6. Use Agent mode
+
+> **Experimental.** It has completed small tasks in testing: finding and fixing a bug, then writing and running a test. It has not been tested on large projects, and Duck.ai's speed varies: a step can take from 3 to 25 seconds or more.
+
+1. Save your work in Git, so you can undo anything:
+
+   ```bash
+   git add -A && git commit -m "Before using the agent"
+   ```
+
+2. Start the bridge with `make agent`. Its startup text shows `Agent Mode : True`.
+3. In your editor, open your project with **File → Open Folder**.
+4. In Continue, switch from **Chat** to **Agent**.
+5. Describe one clear task, and say how to check it:
+
+   > The total in `cart.py` is wrong. Fix it, add a small test in `test_cart.py`, and run it.
+
+6. Continue asks before it edits a file or runs a command. Read each request, then accept or reject it.
+7. Review the result with `git diff`.
+
+**Plan** mode works the same way but can only read, which is useful for exploring a project first.
+
+### Get better results
+
+- Give one small task at a time, and name the files involved.
+- Start a new chat for each task. Long chats run into the size limit.
+- If it says it can't access your files, send the message again or name the file.
+- In Continue's **Tools** settings, exclude tools you don't need. Their descriptions use up space in every request.
+
+### Stay safe
+
+- Keep file editing and terminal commands on **Ask First** in Continue's **Tools** settings. Don't set them to **Automatic**.
+- Text inside files and web pages can try to give the agent instructions. Be careful with projects you don't trust.
+- Never let it work with passwords, keys or production systems. Everything it reads is sent to Duck.ai.
+
+### How it works
+
+Duck.ai has no tool support, so the bridge adds it:
+
+1. Continue sends its list of tools. The bridge describes them to the model in the prompt.
+2. The model replies with a request, such as "read `cart.py`".
+3. The bridge checks it and passes it to Continue as a normal OpenAI tool call. Incomplete requests and unknown tools are shown as text and never run.
+4. Continue asks you if needed, runs the tool and sends back the result. This repeats until the task is done.
+
+The bridge never touches your files or runs commands itself. It depends on the model following a text format, so it is less reliable than a model with built-in tool support.
+
+## 7. Settings
+
+Set these in `.env`, then restart the bridge.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `DUCK_BRIDGE_API_KEY` | random | Key that clients such as Continue must send |
+| `EXTENSION_AUTH_SECRET` | random | Secret the browser extension must send |
+| `AGENT_MODE` | `false` | Accept tools. `make agent` turns this on for one run |
+| `DUCK_BRIDGE_HOST` | `127.0.0.1` | Address to listen on. Leave as is, so only your computer can connect |
+| `DUCK_BRIDGE_PORT` | `8787` | Port. If you change it, also update Continue and the extension |
+| `MAX_PROMPT_CHARS` | `32000` | Longest request accepted |
+| `REQUEST_TIMEOUT_SECONDS` | `180` | How long to wait for an answer |
+| `MIN_REQUEST_INTERVAL_SECONDS` | `2.0` | Shortest time between two requests |
+| `EXTENSION_RECONNECT_WAIT_SECONDS` | `10` | How long a request waits for the extension to reconnect |
+| `QUEUE_MAX_SIZE` | `50` | Most requests that can wait in line |
+| `STRICT_COMPATIBILITY_MODE` | `true` | Reject settings Duck.ai can't apply, such as temperature. Use `false` if a client always sends them |
+
+## 8. Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| `{"detail":"Not Found"}` | Add `useResponsesApi: false` to the model in Continue's config and reload the window |
+| Connection refused | Start the bridge |
+| 401, invalid API key | Make `apiKey` in Continue match `DUCK_BRIDGE_API_KEY` in `.env` |
+| 503, extension is disconnected | Click **Reconnect** in the extension. If that fails, check that its secret matches `.env` |
+| 503, no active Duck.ai tab | Open <https://duck.ai> and leave it open |
+| 400, tools not supported | Restart with `make agent`, or switch Continue to **Chat** |
+| 400, exceeds maximum allowed limit | Start a new chat, or attach fewer files |
+| 429, usage limit | Wait for Duck.ai's daily reset, or use another model |
+| A `tool_call` block appears as text | The model wrote an invalid request. Send the message again |
+| Links, lists or code look wrong | Reload the extension in `chrome://extensions` and refresh the Duck.ai tab. Old messages keep their old formatting |
+| It stopped working after Duck.ai changed its site | Update `extension/src/shared/selectors.js` and `extension/src/content/markdown.js` |
+
+More detail: [docs/troubleshooting.md](docs/troubleshooting.md).
+
+### Update to a new version
+
+1. Stop the bridge and run `git pull`.
+2. Start it again.
+3. Click the reload icon on the extension in `chrome://extensions`, then refresh the Duck.ai tab.
+
+## 9. Limits, safety and privacy
+
+- Duck.ai's free tier has a daily limit. Agent mode reaches it sooner.
+- Requests run one at a time, in a visible browser tab. Don't type in that tab while it works.
+- Images and other attachments are not supported.
+- In long agent chats, the oldest tool results are shortened to fit.
+- Token counts are estimates.
+- Your messages, attached files and everything the agent reads are sent to Duck.ai.
+- The bridge only accepts connections from your own computer, and needs a key. See [docs/security.md](docs/security.md).
+- Its terminal shows both keys at startup. Remove those lines before you share its output.
+
+## 10. API examples
 
 ```bash
-./scripts/start.sh
-# Or using make:
-make run
+export KEY=YOUR_DUCK_BRIDGE_API_KEY
+
+# List models
+curl http://127.0.0.1:8787/v1/models -H "Authorization: Bearer $KEY"
+
+# Ask a question. Add "stream": true to receive the answer as it is written
+curl http://127.0.0.1:8787/v1/chat/completions \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"model": "gpt-6-luna", "messages": [{"role": "user", "content": "Explain list comprehensions."}]}'
 ```
 
-You will see the startup banner in your terminal:
-```text
-============================================================
-Duck.ai GPT-6 Luna -> OpenAI API Bridge Started
-Bind Address       : http://127.0.0.1:8787
-OpenAI Base URL    : http://127.0.0.1:8787/v1
-API Key            : sk-duck-...
-Extension Secret   : ext-sec-...
-Default Model      : gpt-6-luna
-Strict Mode        : True
-============================================================
-```
+With agent mode on, the same endpoint accepts `tools` and `tool_choice` and returns `tool_calls`, as in OpenAI's API.
 
-### Step 2: Prepare the Duck.ai Browser Tab
-
-1. Open Chrome and navigate to `https://duck.ai` (or click **Open Duck.ai** in the extension popup).
-2. If visiting for the first time, click **I Agree** / **Get Started** to accept DuckDuckGo's terms.
-3. In the model selector dropdown in the Duck.ai header, select **GPT-6 Luna**.
-4. Leave the tab open in your browser.
-
-### Step 3: Connect Extension
-
-1. Click the extension toolbar icon.
-2. The popup should indicate:
-   - **Backend Badge**: `Connected` (Green)
-   - **Duck.ai Tab**: `Ready` (Green)
-   - **Detected Model**: `GPT-6 Luna` (Blue)
-   - **Job Status**: `Idle`
-
----
-
-## API Reference & Usage Examples
-
-### 1. Health Check (`GET /healthz`)
+## 11. Development
 
 ```bash
-curl -s http://127.0.0.1:8787/healthz
-```
-
-Example Response:
-```json
-{
-  "status": "ok",
-  "version": "1.0.0",
-  "extension_connected": true,
-  "duck_tab_found": true,
-  "detected_model": "GPT-6 Luna",
-  "auth_required": false,
-  "rate_limited": false,
-  "current_state": "ready",
-  "active_queue_size": 0,
-  "details": "Duck.ai tab ready"
-}
-```
-
-### 2. List Models (`GET /v1/models`)
-
-```bash
-curl -s http://127.0.0.1:8787/v1/models \
-  -H "Authorization: Bearer YOUR_DUCK_BRIDGE_API_KEY"
-```
-
-### 3. Non-Streaming Chat Completion (`POST /v1/chat/completions`)
-
-```bash
-curl -s http://127.0.0.1:8787/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_DUCK_BRIDGE_API_KEY" \
-  -d '{
-    "model": "gpt-6-luna",
-    "messages": [
-      {"role": "system", "content": "You are a helpful Python expert."},
-      {"role": "user", "content": "Explain list comprehensions in 2 sentences."}
-    ],
-    "stream": false
-  }'
-```
-
-Response:
-```json
-{
-  "id": "chatcmpl-e28a50b4...",
-  "object": "chat.completion",
-  "created": 1729000000,
-  "model": "gpt-6-luna",
-  "choices": [
-    {
-      "index": 0,
-      "message": {
-        "role": "assistant",
-        "content": "List comprehensions provide a concise way to create lists..."
-      },
-      "finish_reason": "stop"
-    }
-  ],
-  "usage": {
-    "prompt_tokens": 32,
-    "completion_tokens": 28,
-    "total_tokens": 60,
-    "is_estimated": true,
-    "estimation_note": "Estimated character count approximation (4 chars/token)"
-  }
-}
-```
-
-### 4. Streaming Chat Completion (`stream: true`)
-
-```bash
-curl -N http://127.0.0.1:8787/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_DUCK_BRIDGE_API_KEY" \
-  -d '{
-    "model": "gpt-6-luna",
-    "messages": [
-      {"role": "user", "content": "Write a short poem about rubber ducks."}
-    ],
-    "stream": true
-  }'
-```
-
----
-
-## 9Router Integration Guide
-
-See [docs/9router-setup.md](file:///Users/erfan/Projects/duck-ai/docs/9router-setup.md) for full screenshots and detailed instructions.
-
-### Summary:
-1. Open 9Router Dashboard at `http://127.0.0.1:20128/dashboard`.
-2. Go to **Providers** → **Add Provider** → **OpenAI Compatible**.
-3. Set **Base URL**: `http://127.0.0.1:8787/v1`
-4. Set **Provider Name**: `Duck.ai GPT-6 Luna`
-5. Under Connections, add an account with your `DUCK_BRIDGE_API_KEY`.
-6. Add Model: `gpt-6-luna`.
-
----
-
-## Running Automated Tests
-
-Run the complete backend test suite (unit tests and integration tests with mock extension):
-
-```bash
-./scripts/test.sh
-# Or using make:
 make test
 ```
 
-The tests cover:
-- Bearer API key authentication & rejection of invalid tokens
-- Model discovery & metadata
-- Multi-turn conversation transcript formatting
-- Rejection of multimodal & tool-calling requests
-- Streaming SSE chunk generation
-- Request queue depth & timeout enforcement
-- Full mock extension end-to-end integration (both streaming & non-streaming)
-- Rate limit detection & error propagation (HTTP 429)
-- UI change detection & error propagation (HTTP 502)
-- Extension disconnection handling (HTTP 503)
-- Conversion of captured Duck.ai answers to Markdown (needs a Chromium-based browser; skipped if none is found, or set `CHROME_BIN`)
+Run `make run` once first, to create the Python environment. The formatting tests need a Chromium-based browser; if none is found they are skipped, or set `CHROME_BIN` to its path.
 
----
+| Path | Purpose |
+|---|---|
+| `backend/app/openai_api.py` | API endpoints |
+| `backend/app/agent_tools.py` | Agent mode: tool instructions and parsing |
+| `backend/app/transcript.py` | Turns a conversation into one prompt |
+| `backend/app/queue_manager.py` | Runs one request at a time |
+| `backend/app/extension_channel.py` | Connection to the browser extension |
+| `extension/src/content/markdown.js` | Converts Duck.ai's page to Markdown |
+| `extension/src/content/duckai-automation.js` | Types prompts and streams answers |
+| `extension/src/shared/selectors.js` | Page elements to update if Duck.ai changes |
 
-## Known Limitations & Honest Compatibility
+See [docs/architecture.md](docs/architecture.md) for the design.
 
-- **No Tool / Function Calling**: Duck.ai's browser UI does not support function calling or schema enforcement. Requests with `tools` or `functions` are rejected with HTTP 400 (`unsupported_feature`).
-- **No Multimodal Inputs**: Images, audio, and attachments are not supported; requests must be pure text.
-- **Estimated Usage Metrics**: Because Duck.ai does not return token counts, usage numbers are estimated based on character length (`len(text) // 4`).
-- **Single Active Request**: Because browser tabs execute sequentially, concurrent requests queue asynchronously and execute one at a time.
-- **Daily Usage Limits**: Duck.ai's free tier has an anonymous daily limit resetting at midnight UTC. The bridge respects this limit and returns HTTP 429 (`duck_rate_limited`).
+## Credits and license
 
----
-
-## Troubleshooting & Diagnostics
-
-See [docs/troubleshooting.md](file:///Users/erfan/Projects/duck-ai/docs/troubleshooting.md) for detailed diagnostics.
-- Check `/healthz` for current operational state.
-- Open extension popup and click **Diagnostics** to inspect DOM state.
-- Check `extension/src/content/markdown.js` if links, code or formatting in answers look wrong.
-- Check `selectors.js` in `extension/src/shared/selectors.js` if Duck.ai updates its layout.
-
----
-
-## Security & Privacy
-
-See [docs/security.md](file:///Users/erfan/Projects/duck-ai/docs/security.md).
-- **Loopback Only**: Exclusively bound to `127.0.0.1`.
-- **Sanitized Logs**: Never logs authorization keys, cookies, or prompt content.
-- **Zero Credential Collection**: You never enter passwords or browser cookies into the backend.
+Based on [emahboubinia/duckai-openai-api](https://github.com/emahboubinia/duckai-openai-api). The original project does not state a license, so ask its author before redistributing this code.

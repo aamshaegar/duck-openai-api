@@ -42,9 +42,11 @@ class ModelListResponse(BaseModel):
 # --- OpenAI Chat Completion Request Schemas ---
 
 class ChatMessage(BaseModel):
-    role: Literal["system", "developer", "user", "assistant"]
-    content: Union[str, Any]
+    role: Literal["system", "developer", "user", "assistant", "tool"]
+    content: Union[str, Any] = None
     name: Optional[str] = None
+    tool_calls: Optional[List[Dict[str, Any]]] = None
+    tool_call_id: Optional[str] = None
 
 class ChatCompletionRequest(BaseModel):
     model: str

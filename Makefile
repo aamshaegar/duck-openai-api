@@ -1,9 +1,12 @@
-.PHONY: all run test clean
+.PHONY: all run agent test clean
 
 all: test
 
 run:
 	@./scripts/start.sh
+
+agent:
+	@AGENT_MODE=true ./scripts/start.sh
 
 test:
 	@./scripts/test.sh

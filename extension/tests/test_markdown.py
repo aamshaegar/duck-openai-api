@@ -51,6 +51,7 @@ const M = DuckBridgeMarkdown, out = {{}};
 document.querySelectorAll('.case').forEach(c => out[c.dataset.name] = {{
   text: M.answerToMarkdown(c.firstElementChild), sources: M.sourcesToMarkdown(c.firstElementChild) }});
 out.remaining = {json.dumps(remaining)}.map(([a, b]) => M.remainingText(a, b));
+out.stable = [["```py\\na\\n```", "```py\\na\\n```\\n\\nx"], ["```py\\na\\nb", "```py\\na\\nb\\nc"]].map(([a, b]) => M.stablePrefix(a, b));
 document.getElementById('out').textContent = JSON.stringify(out);
 </script>""")
     dump = subprocess.run([browser, "--headless", "--disable-gpu", f"--user-data-dir={tmp / 'profile'}",
@@ -114,6 +115,10 @@ def test_code_inside_list_keeps_indentation(results):
 def test_inline_details(results):
     assert results["bold_spacing"]["text"] == "a **b** c"
     assert results["script_link"]["text"] == "x [y](https://e.com/a_%28b%29)"
+
+
+def test_temporary_closing_fence_is_not_streamed(results):
+    assert results["stable"] == ["```py\na", "```py\na\nb"]
 
 
 def test_changed_text_is_never_repeated(results):

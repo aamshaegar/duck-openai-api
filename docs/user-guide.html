@@ -17,7 +17,7 @@ kbd{font:9pt "DejaVu Sans Mono",monospace;border:.6pt solid #8b98a3;border-radiu
 <table><tr><th style="width:24%"></th><th>Duck.ai bridge</th><th>LM Studio</th></tr>
 <tr><td><b>Where the model runs</b></td><td>Online, through a Duck.ai browser tab</td><td>On your computer, or another one on your network</td></tr>
 <tr><td><b>Your code</b></td><td>Anything you attach is sent to Duck.ai</td><td>Stays on the computer running LM Studio</td></tr>
-<tr><td><b>Good for</b></td><td>Questions, writing code, editing a selection</td><td>The same, plus Agent mode with a suitable model</td></tr>
+<tr><td><b>Good for</b></td><td>Questions, writing code, small Agent tasks</td><td>The same, with no daily limit</td></tr>
 <tr><td><b>Main limits</b></td><td>Daily usage limit; 32,000 characters per request; one request at a time</td><td>Speed and quality depend on your hardware and model</td></tr></table>
 
 <h2>1. Install Continue</h2>
@@ -27,7 +27,7 @@ kbd{font:9pt "DejaVu Sans Mono",monospace;border:.6pt solid #8b98a3;border-radiu
 <h2>2. Install the Duck.ai bridge</h2>
 <p>You need Python 3.11 or newer, Git, and Chrome, Chromium or another Chromium-based browser. The commands below are for Linux and macOS.</p>
 <h3>Download and configure</h3>
-<pre><code>git clone https://github.com/aamshaegar/duckai-openai-api.git
+<pre><code>git clone -b continue-integration https://github.com/aamshaegar/duckai-openai-api.git
 cd duckai-openai-api
 cp backend/.env.example .env</code></pre>
 <p>Open <code>.env</code> and replace these two values with long random text of your own:</p>
@@ -85,8 +85,9 @@ context:
 <tr><td>Accept all changes</td><td><kbd>Ctrl+Shift+Enter</kbd></td></tr><tr><td>Reject all changes</td><td><kbd>Ctrl+Shift+Backspace</kbd></td></tr>
 <tr><td>Accept / reject one change</td><td><kbd>Ctrl+Alt+Y</kbd> / <kbd>Ctrl+Alt+N</kbd></td></tr></table>
 <h3>Let it find and edit files by itself (Agent mode)</h3>
-<p>In <b>Agent</b> mode, the model can open files, create them and run commands. <b>Plan</b> mode is similar but read-only. Both need a model that supports tools, so use LM Studio (section 5).</p>
-<p>The bridge does not support tools. Continue has a workaround, <b>Settings → Experimental → Only use system message tools</b>, but it has not been tested with this bridge.</p>
+<p>In <b>Agent</b> mode, the model can open files, create them and run commands. <b>Plan</b> mode is similar but read-only. You can use the bridge, or an LM Studio model that supports tools (section 5).</p>
+<ol><li>Stop the bridge with <kbd>Ctrl+C</kbd> and start it with <code>make agent</code>.</li><li>In Continue, switch from <b>Chat</b> to <b>Agent</b>.</li><li>Describe one small task, and name the files.</li><li>Read each edit or command Continue asks about, then accept or reject it.</li></ol>
+<p>Each step uses one Duck.ai request, so a task often takes 4 to 10 requests and a minute or more. Keep edits and commands on <b>Ask First</b> in Continue's <b>Tools</b> settings.</p>
 <div class="note"><b>Before you accept code:</b> read it, run it, and save your work in Git first so you can undo changes. Do not attach files containing passwords or keys when using Duck.ai.</div>
 
 <h2>5. Use a model hosted in LM Studio</h2>
@@ -120,7 +121,7 @@ context:
 <tr><td>Connection error or refused</td><td>Start the bridge with <code>make run</code>, or start the LM Studio server.</td></tr>
 <tr><td>401 or "Invalid API key"</td><td>Make <code>apiKey</code> in Continue match <code>DUCK_BRIDGE_API_KEY</code> in <code>.env</code>.</td></tr>
 <tr><td>503 "extension is disconnected"</td><td>Open the browser extension and click <b>Reconnect</b>. If that fails, check that its secret matches <code>.env</code>.</td></tr>
-<tr><td>400 "tools is not supported"</td><td>Switch Continue from Agent or Plan to <b>Chat</b>.</td></tr>
+<tr><td>400 "tools is not supported"</td><td>Restart the bridge with <code>make agent</code>, or switch Continue to <b>Chat</b>.</td></tr>
 <tr><td>400 "exceeds maximum allowed limit"</td><td>Attach fewer or smaller files, or start a new chat.</td></tr>
 <tr><td>429 usage limit</td><td>Wait for Duck.ai's limit to reset, or switch to LM Studio.</td></tr>
 <tr><td>Slow first message, or the usage limit is reached quickly</td><td>Continue sends an extra request to name each chat. Turn off <b>Enable Session Titles</b> in its settings.</td></tr>

@@ -30,7 +30,7 @@
   }
 
   const { SELECTORS, queryFallback } = globalThis.DuckBridgeSelectors;
-  const { answerToMarkdown, sourcesToMarkdown, commonPrefixLength, remainingText } = globalThis.DuckBridgeMarkdown;
+  const { answerToMarkdown, sourcesToMarkdown, stablePrefix, remainingText } = globalThis.DuckBridgeMarkdown;
 
   function isElementVisible(el) {
     if (!el) return false;
@@ -445,7 +445,7 @@
 
         // Closing fences and markers move as text grows, and a sent chunk cannot be
         // taken back, so only send what two successive snapshots agree on.
-        const stableText = currentText.slice(0, commonPrefixLength(seenText, currentText));
+        const stableText = stablePrefix(seenText, currentText);
         seenText = currentText;
         lastChangeTime = Date.now();
         if (stableText.length > sentText.length && stableText.startsWith(sentText)) {
@@ -507,6 +507,21 @@
         onTextUpdate();
 
         const currentContainer = findLatestResponseContainer() || responseContainer;
+
+        // The limit can also be announced after the prompt was accepted
+        if (!seenText && queryFallback(SELECTORS.usageLimitBanner)) {
+          cleanup();
+          chrome.runtime.sendMessage({
+            type: "JOB_ERROR",
+            payload: {
+              request_id: requestId,
+              code: "duck_rate_limited",
+              message: "Duck.ai usage limit reached. Try again after it resets."
+            }
+          });
+          resolve();
+          return;
+        }
 
         const stopBtn = queryFallback(SELECTORS.stopButton);
         const hasVisibleStop = isElementVisible(stopBtn);

@@ -175,6 +175,15 @@ globalThis.DuckBridgeMarkdown = (() => {
   }
 
   /**
+   * The part of the current text that is safe to stream: what two successive
+   * snapshots agree on, minus a code fence at its end. The page closes a block that
+   * is still being written, so that fence may be replaced by more code.
+   */
+  function stablePrefix(previous, current) {
+    return current.slice(0, commonPrefixLength(previous, current)).replace(/\n[ \t>]*`+[ \t]*\n*$/, '');
+  }
+
+  /**
    * Works out what still has to be sent when the page's final text differs from
    * what was already streamed. Sent text cannot be taken back, so this resumes
    * after the last passage both have in common instead of repeating the answer.
@@ -188,5 +197,5 @@ globalThis.DuckBridgeMarkdown = (() => {
     return final.slice(sent.length);
   }
 
-  return { answerToMarkdown, sourcesToMarkdown, commonPrefixLength, remainingText };
+  return { answerToMarkdown, sourcesToMarkdown, stablePrefix, remainingText };
 })();

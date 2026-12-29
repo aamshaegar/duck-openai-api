@@ -23,11 +23,16 @@ else
     source .venv/bin/activate
 fi
 
-# Load .env if present
+# Load .env if present; AGENT_MODE given on the command line wins
+REQUESTED_AGENT_MODE="$AGENT_MODE"
 if [ -f "backend/.env" ]; then
     export $(grep -v '^#' backend/.env | xargs)
 elif [ -f ".env" ]; then
     export $(grep -v '^#' .env | xargs)
+fi
+
+if [ -n "$REQUESTED_AGENT_MODE" ]; then
+    export AGENT_MODE="$REQUESTED_AGENT_MODE"
 fi
 
 HOST="${DUCK_BRIDGE_HOST:-127.0.0.1}"

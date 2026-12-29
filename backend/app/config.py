@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     extension_reconnect_wait_seconds: float = Field(default=10.0, alias="EXTENSION_RECONNECT_WAIT_SECONDS")
 
     strict_compatibility_mode: bool = Field(default=True, alias="STRICT_COMPATIBILITY_MODE")
+    agent_mode: bool = Field(default=False, alias="AGENT_MODE")
     default_model_id: str = Field(default="gpt-6-luna", alias="DEFAULT_MODEL_ID")
     max_prompt_chars: int = Field(default=32000, alias="MAX_PROMPT_CHARS")
 

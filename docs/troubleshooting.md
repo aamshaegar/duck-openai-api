@@ -85,7 +85,7 @@ This guide helps diagnose and resolve common issues with the Duck.ai GPT-6 Luna 
 ### Symptoms
 - Client receives `Feature 'tools' is not supported...`.
 
-### Explanation
-- Autonomous coding agents or tool-calling frameworks often attempt to send `tools` or `functions`.
-- Duck.ai's web UI does not support function calling or schema enforcement.
-- Configure your client tool to operate in direct chat/instruction mode without function calling.
+### Resolution Steps
+- To use tools, such as Continue's Agent mode, start the bridge with `make agent` or set `AGENT_MODE=true` in `.env`.
+- Otherwise, use your client's chat mode.
+- Older `functions` requests and JSON Schema outputs are not supported in either mode.

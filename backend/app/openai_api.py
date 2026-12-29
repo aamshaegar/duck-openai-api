@@ -23,6 +23,7 @@ from .errors import (
     RequestTimeoutError,
     BridgeError,
 )
+from .agent_tools import ToolCallStream, build_tool_instructions, parse_tool_calls, select_tools
 from .transcript import convert_messages_to_prompt
 from .queue_manager import QueueManager
 from .extension_channel import extension_channel
@@ -31,6 +32,7 @@ from .streaming import (
     make_content_chunk,
     make_final_chunk,
     make_error_chunk,
+    make_tool_calls_chunk,
     make_done_chunk,
 )
 
@@ -87,11 +89,14 @@ async def create_chat_completion(
     canonical_model = "gpt-6-luna"
 
     # 2. Reject Unsupported Features Honestly
-    if chat_request.tools or chat_request.tool_choice:
+    functions = []
+    if settings.agent_mode:
+        functions = select_tools(chat_request.tools, chat_request.tool_choice)
+    elif chat_request.tools or chat_request.tool_choice:
         raise UnsupportedFeatureError(
             "tools",
             "Native tool/function calling is not supported by the Duck.ai GPT-6 Luna bridge. "
-            "Please use a text-only chat interface."
+            "Use Chat mode in your client, or restart the bridge with 'make agent' to turn on agent mode."
         )
 
     if chat_request.functions or chat_request.function_call:
@@ -134,7 +139,9 @@ async def create_chat_completion(
     # 4. Message transcript serialization
     serialized_prompt = convert_messages_to_prompt(
         messages=chat_request.messages,
-        max_chars=settings.max_prompt_chars
+        max_chars=settings.max_prompt_chars,
+        tool_instructions=build_tool_instructions(functions) if functions else None,
+        must_call=chat_request.tool_choice == "required" or isinstance(chat_request.tool_choice, dict)
     )
 
     # 5. Acquire Turn in Queue & Launch Job
@@ -145,6 +152,8 @@ async def create_chat_completion(
 
     # 6. Handle Streaming vs Non-Streaming
     if chat_request.stream:
+        tool_stream = ToolCallStream(functions) if functions else None
+
         async def event_generator() -> AsyncGenerator[str, None]:
             try:
                 # Yield initial role chunk
@@ -169,11 +178,20 @@ async def create_chat_completion(
                     event_type = event.get("type")
                     if event_type == "CHUNK":
                         delta_text = event.get("delta", "")
+                        if tool_stream:
+                            delta_text = tool_stream.feed(delta_text)
                         if delta_text:
                             yield make_content_chunk(request_id, delta_text, canonical_model)
 
                     elif event_type == "COMPLETE":
                         finish_reason = event.get("finish_reason", "stop")
+                        if tool_stream:
+                            rest, tool_calls = tool_stream.finish(event.get("full_text", ""))
+                            if rest:
+                                yield make_content_chunk(request_id, rest, canonical_model)
+                            if tool_calls:
+                                yield make_tool_calls_chunk(request_id, tool_calls, canonical_model)
+                                finish_reason = "tool_calls"
                         yield make_final_chunk(request_id, finish_reason, canonical_model)
                         yield make_done_chunk()
                         break
@@ -274,6 +292,15 @@ async def create_chat_completion(
                     total_tokens=prompt_tokens + completion_tokens
                 )
             )
+            if functions:
+                content, tool_calls = parse_tool_calls(full_response_text, functions)
+                if tool_calls:
+                    body = response.model_dump()
+                    body["choices"][0]["message"] = {
+                        "role": "assistant", "content": content or None, "tool_calls": tool_calls
+                    }
+                    body["choices"][0]["finish_reason"] = "tool_calls"
+                    return JSONResponse(body)
             return response
 
         except RequestTimeoutError:

@@ -64,6 +64,7 @@ The Duck.ai GPT-6 Luna Bridge consists of two independently runnable, loosely co
   - `POST /v1/chat/completions`: Supports streaming (`stream: true`) and non-streaming.
 - **Request Queue Manager**: Bounded FIFO queue with `asyncio.Semaphore(1)` ensuring safe, sequential browser execution without prompt cross-contamination.
 - **Transcript Serializer**: Merges multi-turn OpenAI messages (system instructions, user messages, assistant responses) into a unified context prompt for Duck.ai's single-turn input.
+- **Agent Mode** (`agent_tools.py`, off by default): Describes the client's tools in the prompt and converts the model's `tool_call` blocks to OpenAI tool calls. The client runs the tools; the backend never does.
 
 ---
 

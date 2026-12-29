@@ -34,6 +34,7 @@ async def lifespan(app: FastAPI):
     logger.info("API Key            : %s", settings.duck_bridge_api_key)
     logger.info("Extension Secret   : %s", settings.extension_auth_secret)
     logger.info("Default Model      : %s", settings.default_model_id)
+    logger.info("Agent Mode         : %s", settings.agent_mode)
     logger.info("Strict Mode        : %s", settings.strict_compatibility_mode)
     logger.info("=" * 60)
 
