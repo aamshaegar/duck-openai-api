@@ -52,8 +52,8 @@ You need:
 ### Download and configure
 
 ```bash
-git clone -b continue-integration https://github.com/aamshaegar/duckai-openai-api.git
-cd duckai-openai-api
+git clone -b continue-integration https://github.com/aamshaegar/duck-openai-api.git
+cd duck-openai-api
 cp backend/.env.example .env
 ```
 
