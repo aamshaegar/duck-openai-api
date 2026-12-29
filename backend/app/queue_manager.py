@@ -15,6 +15,7 @@ class QueueManager:
         self.settings = settings
         self._concurrency_semaphore = asyncio.Semaphore(1)
         self._current_queue_depth = 0
+        self._active_request_id: Optional[str] = None
         self._last_request_time = 0.0
         self._lock = asyncio.Lock()
 
@@ -34,10 +35,16 @@ class QueueManager:
             self._current_queue_depth += 1
 
         request_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
+        acquired = False
 
         try:
             # Wait for exclusive turn to interact with Duck.ai browser tab
             await self._concurrency_semaphore.acquire()
+            acquired = True
+
+            await extension_channel.wait_until_connected(
+                self.settings.extension_reconnect_wait_seconds
+            )
 
             # Enforce minimum interval between consecutive browser prompts
             elapsed = time.time() - self._last_request_time
@@ -52,25 +59,21 @@ class QueueManager:
                 prompt=prompt,
                 model=model
             )
+            self._active_request_id = request_id
             return request_id, job
 
-        except Exception:
-            # Release semaphore and decrement count if launch failed
-            if self._concurrency_semaphore.locked():
-                try:
-                    self._concurrency_semaphore.release()
-                except ValueError:
-                    pass
-            async with self._lock:
-                self._current_queue_depth = max(0, self._current_queue_depth - 1)
+        except BaseException:
+            # Includes cancellation while waiting: only give back what was taken
+            if acquired:
+                self._concurrency_semaphore.release()
+            self._current_queue_depth -= 1
             raise
 
     async def release_job(self, request_id: str) -> None:
+        """End a job's turn. Safe to call more than once for the same request."""
         extension_channel.finish_job(request_id)
-        if self._concurrency_semaphore.locked():
-            try:
-                self._concurrency_semaphore.release()
-            except ValueError:
-                pass
-        async with self._lock:
-            self._current_queue_depth = max(0, self._current_queue_depth - 1)
+        if self._active_request_id != request_id:
+            return
+        self._active_request_id = None
+        self._current_queue_depth -= 1
+        self._concurrency_semaphore.release()

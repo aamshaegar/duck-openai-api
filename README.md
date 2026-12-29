@@ -302,7 +302,7 @@ Run the complete backend test suite (unit tests and integration tests with mock 
 make test
 ```
 
-All 21 test suites cover:
+The tests cover:
 - Bearer API key authentication & rejection of invalid tokens
 - Model discovery & metadata
 - Multi-turn conversation transcript formatting
@@ -313,6 +313,7 @@ All 21 test suites cover:
 - Rate limit detection & error propagation (HTTP 429)
 - UI change detection & error propagation (HTTP 502)
 - Extension disconnection handling (HTTP 503)
+- Conversion of captured Duck.ai answers to Markdown (needs a Chromium-based browser; skipped if none is found, or set `CHROME_BIN`)
 
 ---
 
@@ -331,6 +332,7 @@ All 21 test suites cover:
 See [docs/troubleshooting.md](file:///Users/erfan/Projects/duck-ai/docs/troubleshooting.md) for detailed diagnostics.
 - Check `/healthz` for current operational state.
 - Open extension popup and click **Diagnostics** to inspect DOM state.
+- Check `extension/src/content/markdown.js` if links, code or formatting in answers look wrong.
 - Check `selectors.js` in `extension/src/shared/selectors.js` if Duck.ai updates its layout.
 
 ---

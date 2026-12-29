@@ -96,7 +96,11 @@ async function ensureContentScriptInjected(tabId) {
     try {
       await chrome.scripting.executeScript({
         target: { tabId: tabId },
-        files: ['src/content/duckai-automation.js']
+        files: [
+          'src/shared/selectors.js',
+          'src/content/markdown.js',
+          'src/content/duckai-automation.js'
+        ]
       });
       await new Promise(r => setTimeout(r, 300));
       return true;

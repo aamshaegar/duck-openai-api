@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import time
-from typing import AsyncGenerator
+from typing import AsyncGenerator, Set
 from fastapi import APIRouter, Request, Depends
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -30,12 +30,16 @@ from .streaming import (
     make_role_chunk,
     make_content_chunk,
     make_final_chunk,
+    make_error_chunk,
     make_done_chunk,
 )
 
 logger = logging.getLogger("duck_bridge.openai_api")
 
 router = APIRouter(prefix="/v1")
+# Keeps fire-and-forget tasks referenced until they finish
+_background_tasks: Set[asyncio.Task] = set()
+
 SUPPORTED_MODELS = {"gpt-6-luna", "duck/gpt-6-luna"}
 
 def get_queue_manager(request: Request) -> QueueManager:
@@ -183,12 +187,19 @@ async def create_chat_completion(
 
             except asyncio.CancelledError:
                 logger.info("Client disconnected during stream for %s, cancelling browser job", request_id)
-                await extension_channel.cancel_job(request_id)
-                await queue_manager.release_job(request_id)
+                # Separate task: awaiting here would be cancelled along with the request
+                task = asyncio.create_task(extension_channel.cancel_job(request_id))
+                _background_tasks.add(task)
+                task.add_done_callback(_background_tasks.discard)
                 raise
             except Exception as e:
                 logger.error("Streaming error for %s: %s", request_id, e)
-                raise
+                if isinstance(e, RequestTimeoutError):
+                    await extension_channel.cancel_job(request_id)
+                if not isinstance(e, BridgeError):
+                    e = BridgeError("Internal error while streaming.", code="internal_server_error", status_code=500, error_type="api_error")
+                yield make_error_chunk(e.to_dict())
+                yield make_done_chunk()
             finally:
                 await queue_manager.release_job(request_id)
 
@@ -265,5 +276,8 @@ async def create_chat_completion(
             )
             return response
 
+        except RequestTimeoutError:
+            await extension_channel.cancel_job(request_id)
+            raise
         finally:
             await queue_manager.release_job(request_id)

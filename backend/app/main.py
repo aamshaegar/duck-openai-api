@@ -162,4 +162,4 @@ async def extension_websocket(
     except Exception as e:
         logger.error("Error in extension WebSocket loop: %s", e)
     finally:
-        await extension_channel.unregister()
+        await extension_channel.unregister(websocket)

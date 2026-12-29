@@ -40,6 +40,9 @@ class ExtensionChannelManager:
         self.details: Optional[str] = None
         self.last_heartbeat = 0.0
 
+        # Set once the current connection has reported its first status
+        self._status_received = asyncio.Event()
+
     async def register(self, websocket: WebSocket) -> None:
         async with self._lock:
             # If an existing connection exists, close it cleanly
@@ -50,12 +53,17 @@ class ExtensionChannelManager:
                     pass
             self._active_websocket = websocket
             self.is_connected = True
+            self._status_received.clear()
             self.last_heartbeat = time.time()
             logger.info("Extension client successfully connected")
 
-    async def unregister(self) -> None:
+    async def unregister(self, websocket: Optional[WebSocket] = None) -> None:
         async with self._lock:
+            # A replaced connection closing late must not tear down its successor
+            if websocket is not None and websocket is not self._active_websocket:
+                return
             self._active_websocket = None
+            self._status_received.clear()
             self.is_connected = False
             self.tab_found = False
             self.detected_model = None
@@ -75,6 +83,16 @@ class ExtensionChannelManager:
             logger.warning("Failed to send message to extension: %s", exc)
             await self.unregister()
             raise ExtensionDisconnectedError()
+
+    async def wait_until_connected(self, timeout: float) -> None:
+        """Give the extension a chance to reconnect, e.g. after a backend restart."""
+        if self.is_connected or timeout <= 0:
+            return
+        logger.info("Extension disconnected; waiting up to %.0fs for it to reconnect", timeout)
+        try:
+            await asyncio.wait_for(self._status_received.wait(), timeout=timeout)
+        except asyncio.TimeoutError:
+            pass
 
     async def start_job(self, request_id: str, prompt: str, model: str) -> ExtensionJob:
         if not self.is_connected:
@@ -112,13 +130,14 @@ class ExtensionChannelManager:
         job = self._jobs.pop(request_id, None)
         if job:
             job.completed = True
-            try:
-                await self.send_message({
-                    "type": "CANCEL_JOB",
-                    "payload": {"request_id": request_id}
-                })
-            except Exception:
-                pass
+        # Tell the browser even if the job record is already gone: it may still be typing
+        try:
+            await self.send_message({
+                "type": "CANCEL_JOB",
+                "payload": {"request_id": request_id}
+            })
+        except Exception:
+            pass
 
     def finish_job(self, request_id: str) -> None:
         self._jobs.pop(request_id, None)
@@ -140,6 +159,7 @@ class ExtensionChannelManager:
             self.auth_required = payload.get("auth_required", False)
             self.rate_limited = payload.get("rate_limited", False)
             self.details = payload.get("details")
+            self._status_received.set()
 
         elif msg_type == "PONG":
             pass

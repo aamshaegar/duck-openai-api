@@ -29,104 +29,8 @@
     } catch (e) {}
   }
 
-  // Centralized selectors for Duck.ai DOM elements
-  const SELECTORS = {
-    modelPickerButton: [
-      'button[data-testid="model-picker-button"]',
-      'button[aria-label*="model" i]',
-      'button[aria-label*="Change default model" i]'
-    ],
-    modelOptionLuna: [
-      '[data-testid="model-picker-row-gpt-6-luna"]',
-      '[role="menuitemradio"][data-testid*="gpt-6-luna"]',
-      '[role="menuitemradio"]:has(span:contains("GPT-6"))',
-      '[role="menuitemradio"]:has(span:contains("Luna"))',
-      '[role="menuitemradio"]'
-    ],
-    chatTextarea: [
-      'textarea[name="user-prompt"]',
-      '[data-testid="duckai-chat-input"] textarea',
-      'form[data-chat-footer="true"] textarea',
-      'textarea[placeholder*="Ask" i]',
-      'textarea'
-    ],
-    sendButton: [
-      'button[aria-label="Send"]',
-      'button[aria-label="Ask"]',
-      '[data-testid="duckai-chat-input"] button[type="submit"]',
-      'form[data-chat-footer="true"] button[type="submit"]',
-      '[data-testid="duckai-chat-input"] button[variant="primary"]',
-      'button[type="submit"]'
-    ],
-    stopButton: [
-      'button[aria-label="Stop generating"]',
-      'button[aria-label*="Stop generating" i]',
-      'form[data-chat-footer="true"] button[aria-label*="Stop" i]',
-      '[data-testid="duckai-chat-input"] button[aria-label*="Stop" i]'
-    ],
-    activeResponse: [
-      'div[data-activeresponse="true"]',
-      'div[data-activeresponse="active"]',
-      '[data-activeresponse="true"]',
-      '[data-activeresponse]'
-    ],
-    copyButton: [
-      'button[data-copyairesponse="true"]',
-      'button[aria-label*="copy" i]'
-    ],
-    onboardingAgreeButton: [
-      '[data-testid="DUCKAI_ONBOARDING_AGREE"]',
-      'button:has-text("I Agree")',
-      'button:has-text("Get Started")'
-    ],
-    usageLimitBanner: [
-      '[data-testid="UsageLimitBanner"]',
-      '[data-testid="UsageLimitModelSwitchNotification"]',
-      '[data-testid="image-generation-limit-message"]'
-    ],
-    newChatButton: [
-      'button[aria-label="New Chat"]',
-      'button[aria-label="New chat"]',
-      'button[aria-label*="New Chat" i]',
-      'button[aria-label="New"]',
-      'button[data-testid="new-chat-button"]'
-    ],
-    deleteChatButton: [
-      'button[aria-label*="Delete chat" i]',
-      'button[aria-label*="Clear" i]',
-      'button[aria-label*="delete-active-chat" i]'
-    ],
-    modalConfirmButton: [
-      'button:has-text("Start New Chat")',
-      'button:has-text("Delete")',
-      'button:has-text("Clear")',
-      'button:has-text("Confirm")',
-      '[data-testid="modal-confirm"]'
-    ]
-  };
-
-  function queryFallback(selectors, root = document) {
-    if (!Array.isArray(selectors)) selectors = [selectors];
-    for (const selector of selectors) {
-      try {
-        if (selector.includes(':has-text(') || selector.includes(':contains(')) {
-          const match = selector.match(/:(?:has-text|contains)\(["']?([^"']+)["']?\)/);
-          const textToFind = match ? match[1].toLowerCase() : "";
-          const baseTag = selector.split(':')[0] || "*";
-          const candidates = root.querySelectorAll(baseTag);
-          for (const el of candidates) {
-            if (el.textContent && el.textContent.toLowerCase().includes(textToFind)) {
-              return el;
-            }
-          }
-          continue;
-        }
-        const el = root.querySelector(selector);
-        if (el) return el;
-      } catch (e) {}
-    }
-    return null;
-  }
+  const { SELECTORS, queryFallback } = globalThis.DuckBridgeSelectors;
+  const { answerToMarkdown, sourcesToMarkdown, commonPrefixLength, remainingText } = globalThis.DuckBridgeMarkdown;
 
   function isElementVisible(el) {
     if (!el) return false;
@@ -360,8 +264,24 @@
 
   // Execute prompt job inside Duck.ai tab
   async function executePromptJob(requestId, prompt, targetModel) {
+    // The backend runs one job at a time, so a new one means any older job was
+    // abandoned. Give it a moment to wind down.
+    if (currentActiveJob) currentActiveJob.cancelled = true;
+    const waitStart = Date.now();
+    while (currentActiveJob?.cancelled && Date.now() - waitStart < 5000) {
+      await new Promise(r => setTimeout(r, 100));
+    }
+
     if (currentActiveJob) {
-      throw { code: "browser_job_failed", message: "Another browser job is currently active in this tab." };
+      chrome.runtime.sendMessage({
+        type: "JOB_ERROR",
+        payload: {
+          request_id: requestId,
+          code: "browser_job_failed",
+          message: "Another browser job is currently active in this tab."
+        }
+      });
+      return;
     }
 
     currentActiveJob = {
@@ -463,66 +383,13 @@
     return null;
   }
 
-  // Extract clean Markdown/text from assistant response container
-  function extractResponseText(container) {
-    if (!container) return "";
-    const cloned = container.cloneNode(true);
-
-    // Remove toolbar buttons, headers, action bars, icons, screen reader text, thinking blocks
-    cloned.querySelectorAll(
-      'button, [data-message-actions], header, svg, [aria-hidden="true"], .sr-only, .visually-hidden, [class*="sr-only"], [class*="visually-hidden"], details, summary, [data-testid*="thought"], [data-testid*="thinking"], [class*="thinking"], [class*="thought"], [aria-label*="think" i], [aria-label*="thought" i]'
-    ).forEach(el => el.remove());
-
-    // Format code blocks cleanly with proper markdown fences
-    cloned.querySelectorAll('pre').forEach(pre => {
-      const codeEl = pre.querySelector('code') || pre;
-      const langMatch = (pre.className + ' ' + (codeEl.className || '')).match(/language-(\w+)/i);
-      const lang = langMatch ? langMatch[1] : '';
-      const codeText = (codeEl.innerText || codeEl.textContent || '').trim();
-      // Remove any language toolbar badges inside the pre before extracting
-      pre.querySelectorAll('button, span:first-child').forEach(el => {
-        if (el !== codeEl && el.textContent.toLowerCase() === lang.toLowerCase()) {
-          el.remove();
-        }
-      });
-      const cleanCode = (codeEl.innerText || codeEl.textContent || codeText).trim();
-      pre.textContent = `\n\`\`\`${lang}\n${cleanCode}\n\`\`\`\n`;
-    });
-
-    // Prefer inner markdown container if present
-    const markdownBody = cloned.querySelector('[data-testid="message-content"], .markdown, [class*="markdown"], [class*="prose"]');
-    const target = markdownBody || cloned;
-
-    let text = (target.innerText || target.textContent || "").trim();
-
-    // Strip any residual header artifacts (model names, thinking badges, durations, screen reader text)
-    const headerPrefixRegex = /^(?:Duck\.ai said|GPT-6 Luna|GPT-6|Luna|Thinking)\s*:?\s*(\d+\s*[smh]\s*)?/i;
-    let prevText = "";
-    while (text !== prevText) {
-      prevText = text;
-      text = text.replace(headerPrefixRegex, "").trim();
-    }
-
-    // Ensure code blocks concatenated without whitespace are cleanly separated and fenced
-    text = text.replace(/([a-z0-9_-]+)(def |class |import |from |function |const |let |var |package |#include )/g, "$1\n$2");
-    text = text.replace(/^(python|javascript|js|typescript|ts|bash|sh|shell|zsh|c|cpp|go|rust|java|html|css|json|yaml|sql)\n/i, "```$1\n");
-    if (text.startsWith("```") && !text.endsWith("```")) {
-      text = text + "\n```";
-    }
-
-    // Deduplicate any repeated code fences like ```python\n```python
-    text = text.replace(/^```([a-z0-9_-]*)\n```\1\n/i, "```$1\n");
-
-    return text;
-  }
-
   // Observe incremental streaming output and detect completion
   async function observeStreamingResponse(requestId) {
     logDiag("Waiting for generation to begin...");
     const startTime = Date.now();
     let responseContainer = null;
     let seenText = "";
-    let lastSentLength = 0;
+    let sentText = "";
 
     // Poll up to 25s for generation to start
     while (Date.now() - startTime < 25000) {
@@ -543,7 +410,7 @@
       // Check if active response element appeared
       responseContainer = findLatestResponseContainer();
       if (responseContainer) {
-        const initialText = extractResponseText(responseContainer);
+        const initialText = answerToMarkdown(responseContainer);
         if (initialText.length > 0) {
           logDiag("Active response container detected with initial content.");
           break;
@@ -560,32 +427,54 @@
     // Set up MutationObserver and completion checker
     await new Promise((resolve) => {
       let checkInterval = null;
-      let idleStreak = 0;
+      let lastChangeTime = Date.now();
       const generationStartTime = Date.now();
 
       const onTextUpdate = () => {
         if (currentActiveJob?.cancelled) {
           cleanup();
+          resolve();
           return;
         }
 
         // Re-query latest container in case of DOM restructuring
         const currentContainer = findLatestResponseContainer() || responseContainer;
-        const currentText = extractResponseText(currentContainer);
+        const currentText = answerToMarkdown(currentContainer);
 
-        if (currentText.length > lastSentLength) {
-          const delta = currentText.slice(lastSentLength);
-          lastSentLength = currentText.length;
-          seenText = currentText;
+        if (!currentText || currentText === seenText) return;
 
-          chrome.runtime.sendMessage({
-            type: "JOB_CHUNK",
-            payload: {
-              request_id: requestId,
-              delta: delta
-            }
-          });
+        // Closing fences and markers move as text grows, and a sent chunk cannot be
+        // taken back, so only send what two successive snapshots agree on.
+        const stableText = currentText.slice(0, commonPrefixLength(seenText, currentText));
+        seenText = currentText;
+        lastChangeTime = Date.now();
+        if (stableText.length > sentText.length && stableText.startsWith(sentText)) {
+          sendDelta(stableText);
         }
+      };
+
+      const sendDelta = (text) => {
+        const delta = text.slice(sentText.length);
+        sentText = text;
+        chrome.runtime.sendMessage({
+          type: "JOB_CHUNK",
+          payload: {
+            request_id: requestId,
+            delta: delta
+          }
+        });
+      };
+
+      // Send whatever was held back once the answer is final, plus its web sources
+      const flushRemaining = () => {
+        const container = findLatestResponseContainer() || responseContainer;
+        if (!seenText.startsWith(sentText)) {
+          logDiag("Warning: earlier text changed after it was streamed; the streamed reply may differ from the page.");
+        }
+        const sources = sourcesToMarkdown(container);
+        const rest = remainingText(sentText, seenText) + sources;
+        seenText += sources;
+        if (rest) sendDelta(sentText + rest);
       };
 
       const cleanup = () => {
@@ -618,15 +507,6 @@
         onTextUpdate();
 
         const currentContainer = findLatestResponseContainer() || responseContainer;
-        const currentText = extractResponseText(currentContainer);
-
-        if (seenText.length > 0) {
-          if (currentText.length === lastSentLength) {
-            idleStreak++;
-          } else {
-            idleStreak = 0;
-          }
-        }
 
         const stopBtn = queryFallback(SELECTORS.stopButton);
         const hasVisibleStop = isElementVisible(stopBtn);
@@ -635,20 +515,17 @@
         const sendBtn = queryFallback(SELECTORS.sendButton);
         const hasVisibleSend = isElementVisible(sendBtn);
 
-        // Completion detection:
-        // Generation is finished ONLY when visible Stop button is gone AND:
-        // 1) A visible Copy button appeared on the active assistant response, OR
-        // 2) The Send button is back and text has been stable for >= 400ms (idleStreak >= 2), OR
-        // 3) Text has been completely stable with no new tokens for >= 2.0 seconds (idleStreak >= 10)
-        const isDone = seenText.length > 0 && !hasVisibleStop && (
-          hasVisibleCopy ||
-          (hasVisibleSend && idleStreak >= 2) ||
-          (idleStreak >= 10)
-        );
+        // The Stop button also disappears briefly between a web search and the answer,
+        // so the text must have settled as well: shortly if Duck.ai shows its finished
+        // controls, longer if they are missing.
+        const idleMs = Date.now() - lastChangeTime;
+        const isDone = seenText.length > 0 && !hasVisibleStop &&
+          idleMs >= (hasVisibleCopy || hasVisibleSend ? 700 : 3000);
 
         if (isDone) {
-          logDiag(`Generation completed. Total response length: ${seenText.length} chars. (hasCopy=${hasVisibleCopy}, hasSend=${hasVisibleSend}, stop=${hasVisibleStop}, idleStreak=${idleStreak})`);
+          logDiag(`Generation completed. Total response length: ${seenText.length} chars. (hasCopy=${hasVisibleCopy}, hasSend=${hasVisibleSend}, stop=${hasVisibleStop}, idleMs=${idleMs})`);
           cleanup();
+          flushRemaining();
           chrome.runtime.sendMessage({
             type: "JOB_COMPLETE",
             payload: {
@@ -666,6 +543,7 @@
           logDiag("Generation exceeded 120s safety limit. Terminating observation.");
           cleanup();
           if (seenText.length > 0) {
+            flushRemaining();
             chrome.runtime.sendMessage({
               type: "JOB_COMPLETE",
               payload: {

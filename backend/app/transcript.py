@@ -1,6 +1,15 @@
-from typing import List
+from typing import Any, List
 from .models import ChatMessage
 from .errors import UnsupportedFeatureError, BridgeError
+
+def flatten_text_content(content: Any) -> Any:
+    """Join OpenAI-style text parts into one string; anything else is returned as is."""
+    if isinstance(content, list) and all(
+        isinstance(part, dict) and part.get("type") == "text" and isinstance(part.get("text"), str)
+        for part in content
+    ):
+        return "".join(part["text"] for part in content)
+    return content
 
 def convert_messages_to_prompt(messages: List[ChatMessage], max_chars: int = 32000) -> str:
     """
@@ -9,6 +18,11 @@ def convert_messages_to_prompt(messages: List[ChatMessage], max_chars: int = 320
     """
     if not messages:
         raise BridgeError("Messages array cannot be empty.", code="invalid_request_error", status_code=400)
+
+    messages = [
+        msg.model_copy(update={"content": flatten_text_content(msg.content)})
+        for msg in messages
+    ]
 
     # Validate that all contents are text strings
     for idx, msg in enumerate(messages):
@@ -66,7 +80,9 @@ def convert_messages_to_prompt(messages: List[ChatMessage], max_chars: int = 320
     sections.append(
         "### INSTRUCTION TO ASSISTANT ###\n"
         "Treat the conversation above as prior context. Answer the current user request directly and accurately. "
-        "Do not repeat the conversation history or formatting tags."
+        "Do not repeat the conversation history or the '###' section labels above. "
+        "Format the answer in Markdown: put code in fenced blocks with a language name, "
+        "and write links as [title](https://full-url)."
     )
 
     full_prompt = "\n\n".join(sections)

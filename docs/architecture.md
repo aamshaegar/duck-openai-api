@@ -47,8 +47,9 @@ The Duck.ai GPT-6 Luna Bridge consists of two independently runnable, loosely co
   2. Creates a clean new chat for request isolation.
   3. Fills prompt into `textarea[name="user-prompt"]` and clicks submit.
   4. Attaches a `MutationObserver` to `[data-activeresponse="true"]` to stream incremental deltas.
-  5. Detects completion when the stop button disappears and text stabilizes.
-  6. Detects rate limits (`[data-testid="UsageLimitBanner"]`) and emits structured events.
+  5. Converts the answer's HTML to Markdown (`content/markdown.js`), leaving out search and reasoning activity and adding a Sources list for web searches.
+  6. Detects completion when the stop button disappears and text stabilizes.
+  7. Detects rate limits (`[data-testid="UsageLimitBanner"]`) and emits structured events.
 
 ---
 

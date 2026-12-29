@@ -1,0 +1,128 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>User Guide: Continue with Duck.ai Bridge and LM Studio</title>
+<style>
+@page{size:A4;margin:18mm 18mm 18mm}
+body{font:10.5pt/1.5 "Noto Sans","DejaVu Sans",Arial,sans-serif;color:#1d2530;margin:0}
+h1{font-size:23pt;line-height:1.2;margin:0 0 4pt}h2{font-size:15pt;margin:20pt 0 6pt;padding-top:8pt;border-top:1.5pt solid #1f6f8b;color:#164f63;break-after:avoid}
+h3{font-size:11.5pt;margin:12pt 0 3pt;break-after:avoid}p{margin:4pt 0 7pt}ol,ul{margin:4pt 0 8pt;padding-left:18pt}li{margin:3pt 0}
+code{font:9.3pt "DejaVu Sans Mono","Noto Sans Mono",monospace;background:#eef2f5;padding:0 3pt;border-radius:2pt}
+pre{background:#eef2f5;padding:8pt 10pt;border-radius:4pt;break-inside:avoid;margin:5pt 0 9pt;line-height:1.4;white-space:pre-wrap}pre code{padding:0}
+table{border-collapse:collapse;width:100%;margin:6pt 0 10pt}tr{break-inside:avoid}th,td{text-align:left;vertical-align:top;padding:5pt 7pt;border-bottom:.6pt solid #c4ced6}th{background:#e3edf1}
+.note{background:#fff5dc;padding:7pt 10pt;border-radius:4pt;margin:8pt 0;break-inside:avoid}.new{break-before:page}
+kbd{font:9pt "DejaVu Sans Mono",monospace;border:.6pt solid #8b98a3;border-radius:3pt;padding:0 3pt}
+</style></head><body>
+<h1>Coding with Continue</h1>
+<p>A simple user guide for the Continue extension, the Duck.ai bridge and LM Studio</p>
+
+<p><b>Continue</b> is an AI coding assistant that runs inside VS Code or VSCodium. It needs a model to answer it. This guide covers two choices, and you can set up both and switch between them.</p>
+<table><tr><th style="width:24%"></th><th>Duck.ai bridge</th><th>LM Studio</th></tr>
+<tr><td><b>Where the model runs</b></td><td>Online, through a Duck.ai browser tab</td><td>On your computer, or another one on your network</td></tr>
+<tr><td><b>Your code</b></td><td>Anything you attach is sent to Duck.ai</td><td>Stays on the computer running LM Studio</td></tr>
+<tr><td><b>Good for</b></td><td>Questions, writing code, editing a selection</td><td>The same, plus Agent mode with a suitable model</td></tr>
+<tr><td><b>Main limits</b></td><td>Daily usage limit; 32,000 characters per request; one request at a time</td><td>Speed and quality depend on your hardware and model</td></tr></table>
+
+<h2>1. Install Continue</h2>
+<ol><li>Open VS Code or VSCodium and press <kbd>Ctrl+Shift+X</kbd>.</li><li>Search for <b>Continue</b>, check that the publisher is <b>Continue</b>, and click <b>Install</b>.</li>
+<li>Click the Continue icon in the left bar to open it.</li><li>To keep the chat on the right and your code on the left, right-click the Continue icon and choose <b>Move To → Secondary Side Bar</b>. <kbd>Ctrl+Alt+B</kbd> shows or hides it.</li></ol>
+
+<h2>2. Install the Duck.ai bridge</h2>
+<p>You need Python 3.11 or newer, Git, and Chrome, Chromium or another Chromium-based browser. The commands below are for Linux and macOS.</p>
+<h3>Download and configure</h3>
+<pre><code>git clone https://github.com/aamshaegar/duckai-openai-api.git
+cd duckai-openai-api
+cp backend/.env.example .env</code></pre>
+<p>Open <code>.env</code> and replace these two values with long random text of your own:</p>
+<pre><code>DUCK_BRIDGE_API_KEY=choose-a-long-random-key
+EXTENSION_AUTH_SECRET=choose-another-long-random-secret</code></pre>
+<p>Continue uses the first one. The browser extension uses the second. Keep both private.</p>
+<h3>Add the browser extension</h3>
+<ol><li>Go to <code>chrome://extensions</code> and turn on <b>Developer mode</b>.</li><li>Click <b>Load unpacked</b> and select the project's <code>extension</code> folder.</li>
+<li>Open the extension's <b>Settings</b>, enter your <code>EXTENSION_AUTH_SECRET</code>, and click <b>Save Settings</b>.</li></ol>
+<h3>Start it</h3>
+<ol><li>In the project folder, run <code>make run</code>. The first start also installs what it needs. Leave this terminal open.</li>
+<li>Open <code>https://duck.ai</code>, accept the terms if asked, and select <b>GPT-6 Luna</b>. Leave the tab open.</li>
+<li>Check that everything is connected:</li></ol>
+<pre><code>curl http://127.0.0.1:8787/healthz</code></pre>
+<p>Look for <code>"current_state":"ready"</code>. You need the bridge running and the tab open whenever you use this model.</p>
+
+<h2>3. Connect Continue to the bridge</h2>
+<p>Open <code>~/.continue/config.yaml</code> and use this, with your own key:</p>
+<pre><code>name: Local Config
+version: 1.0.0
+schema: v1
+models:
+  - name: Duck.ai GPT-6 Luna
+    provider: openai
+    model: gpt-6-luna
+    useResponsesApi: false
+    apiBase: http://127.0.0.1:8787/v1
+    apiKey: YOUR_DUCK_BRIDGE_API_KEY
+    roles: [chat, edit]
+    defaultCompletionOptions:
+      contextLength: 8000
+      maxTokens: 2000
+context:
+  - provider: file
+  - provider: currentFile
+  - provider: code
+  - provider: diff
+  - provider: terminal
+  - provider: problems</code></pre>
+<p><code>useResponsesApi: false</code> is required. Without it, Continue shows <code>{"detail":"Not Found"}</code>. The <code>context</code> list sets what you can attach by typing <kbd>@</kbd>.</p>
+<p>Save the file, press <kbd>Ctrl+Shift+P</kbd> and run <b>Developer: Reload Window</b>. In Continue, select <b>Duck.ai GPT-6 Luna</b> and <b>Chat</b> mode.</p>
+
+<h2>4. Let Continue read your files and write code</h2>
+<p>In Chat mode, Continue sees only what you attach. Open your project with <b>File → Open Folder</b>, then use one of these methods.</p>
+<h3>Ask about a file</h3>
+<ol><li>In the chat box, type <kbd>@</kbd> and choose a file.</li><li>Say what you want, then press <kbd>Enter</kbd>.</li></ol>
+<pre><code>@app.py Add input validation to the login function. Show the full updated function.</code></pre>
+<p>To always include the file you have open, go to Continue's <b>Settings → Experimental</b> and turn on <b>Add Current File by Default</b>.</p>
+<h3>Put the answer into your file</h3>
+<ol><li>Open the file you want to change.</li><li>Click <b>Apply</b> above the code block in the chat.</li><li>Review the highlighted changes, then accept or reject them.</li></ol>
+<h3>Change selected code directly</h3>
+<ol><li>Select the code and press <kbd>Ctrl+I</kbd>.</li><li>Describe the change, for example "handle an empty list", and press <kbd>Enter</kbd>.</li><li>Review the result, then accept or reject it.</li></ol>
+<table><tr><th>Action</th><th>Windows / Linux shortcut</th></tr>
+<tr><td>Open chat, with any selected code attached</td><td><kbd>Ctrl+L</kbd></td></tr><tr><td>Edit selected code</td><td><kbd>Ctrl+I</kbd></td></tr>
+<tr><td>Accept all changes</td><td><kbd>Ctrl+Shift+Enter</kbd></td></tr><tr><td>Reject all changes</td><td><kbd>Ctrl+Shift+Backspace</kbd></td></tr>
+<tr><td>Accept / reject one change</td><td><kbd>Ctrl+Alt+Y</kbd> / <kbd>Ctrl+Alt+N</kbd></td></tr></table>
+<h3>Let it find and edit files by itself (Agent mode)</h3>
+<p>In <b>Agent</b> mode, the model can open files, create them and run commands. <b>Plan</b> mode is similar but read-only. Both need a model that supports tools, so use LM Studio (section 5).</p>
+<p>The bridge does not support tools. Continue has a workaround, <b>Settings → Experimental → Only use system message tools</b>, but it has not been tested with this bridge.</p>
+<div class="note"><b>Before you accept code:</b> read it, run it, and save your work in Git first so you can undo changes. Do not attach files containing passwords or keys when using Duck.ai.</div>
+
+<h2>5. Use a model hosted in LM Studio</h2>
+<p>LM Studio does not use the bridge. Continue connects to it directly, so you don't need the Duck.ai tab.</p>
+<h3>Start the model</h3>
+<ol><li>Install LM Studio from <code>https://lmstudio.ai</code>.</li><li>Download a coding model that fits your computer's memory, and load it.</li>
+<li>Open the <b>Developer</b> tab and turn on <b>Start server</b>, or run <code>lms server start</code>.</li><li>Get the exact model name:</li></ol>
+<pre><code>curl http://localhost:1234/v1/models</code></pre>
+<h3>Add it to Continue</h3>
+<p>Add this under <code>models:</code> in <code>~/.continue/config.yaml</code>, below the Duck.ai entry. Replace the <code>model</code> value with the <code>id</code> from the previous step.</p>
+<pre><code>  - name: LM Studio
+    provider: lmstudio
+    model: YOUR_MODEL_ID
+    apiBase: http://localhost:1234/v1/
+    roles: [chat, edit, apply]
+    capabilities: [tool_use]
+    defaultCompletionOptions:
+      contextLength: 8000
+      maxTokens: 2000</code></pre>
+<p>Keep <code>capabilities: [tool_use]</code> only if your model supports tools; otherwise remove that line and use Chat mode. Set <code>contextLength</code> no higher than the context length you loaded the model with. Agent mode usually needs more than 8000.</p>
+<p>Reload the window, then choose <b>LM Studio</b> in Continue's model menu.</p>
+<h3>If LM Studio is on another computer</h3>
+<ol><li>On that computer, turn on <b>Serve on Local Network</b> in LM Studio, or run <code style="white-space:nowrap">lms server start --bind 0.0.0.0</code>.</li>
+<li>In Continue, change <code>apiBase</code> to that computer's address, for example <code>http://192.168.1.50:1234/v1/</code>.</li>
+<li>Turn on authentication in LM Studio, then add its token to the Continue entry as <code>apiKey</code>.</li></ol>
+<p>Use this only on a network you trust.</p>
+
+<h2 class="new">6. Fix common problems</h2>
+<table><tr><th style="width:38%">What you see</th><th>What to do</th></tr>
+<tr><td><code>{"detail":"Not Found"}</code></td><td>Add <code>useResponsesApi: false</code> to the Duck.ai model and reload the window.</td></tr>
+<tr><td>Connection error or refused</td><td>Start the bridge with <code>make run</code>, or start the LM Studio server.</td></tr>
+<tr><td>401 or "Invalid API key"</td><td>Make <code>apiKey</code> in Continue match <code>DUCK_BRIDGE_API_KEY</code> in <code>.env</code>.</td></tr>
+<tr><td>503 "extension is disconnected"</td><td>Open the browser extension and click <b>Reconnect</b>. If that fails, check that its secret matches <code>.env</code>.</td></tr>
+<tr><td>400 "tools is not supported"</td><td>Switch Continue from Agent or Plan to <b>Chat</b>.</td></tr>
+<tr><td>400 "exceeds maximum allowed limit"</td><td>Attach fewer or smaller files, or start a new chat.</td></tr>
+<tr><td>429 usage limit</td><td>Wait for Duck.ai's limit to reset, or switch to LM Studio.</td></tr>
+<tr><td>Slow first message, or the usage limit is reached quickly</td><td>Continue sends an extra request to name each chat. Turn off <b>Enable Session Titles</b> in its settings.</td></tr>
+<tr><td>Missing links or garbled code after updating the bridge</td><td>Reload the extension in <code>chrome://extensions</code>, then refresh the Duck.ai tab.</td></tr></table>
+</body></html>

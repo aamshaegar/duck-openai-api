@@ -12,4 +12,4 @@ if [ ! -d ".venv" ]; then
 fi
 
 source .venv/bin/activate
-exec pytest backend/tests/ -v
+exec pytest backend/tests/ extension/tests/ -v

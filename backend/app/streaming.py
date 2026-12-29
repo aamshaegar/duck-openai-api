@@ -1,6 +1,6 @@
 import json
 import time
-from typing import Optional
+from typing import Any, Dict, Optional
 from .models import ChatCompletionChunk, StreamingChoice, DeltaContent
 
 def format_sse(data: str) -> str:
@@ -50,6 +50,10 @@ def make_final_chunk(completion_id: str, finish_reason: str = "stop", model: str
         ]
     )
     return format_sse(chunk.model_dump_json())
+
+def make_error_chunk(error: Dict[str, Any]) -> str:
+    """Report a failure after streaming began, when the HTTP status is already sent."""
+    return format_sse(json.dumps(error))
 
 def make_done_chunk() -> str:
     return "data: [DONE]\n\n"
