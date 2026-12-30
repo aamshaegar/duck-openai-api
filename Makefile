@@ -1,4 +1,4 @@
-.PHONY: all run agent test clean
+.PHONY: all run agent usage test clean
 
 all: test
 
@@ -7,6 +7,9 @@ run:
 
 agent:
 	@AGENT_MODE=true ./scripts/start.sh
+
+usage:
+	@python3 scripts/usage.py
 
 test:
 	@./scripts/test.sh

@@ -10,7 +10,8 @@ from .errors import (
     DuckAuthRequiredError,
     DuckRateLimitedError,
     DuckUIChangedError,
-    BrowserJobFailedError
+    BrowserJobFailedError,
+    ModelUnavailableError
 )
 
 logger = logging.getLogger("duck_bridge.extension_channel")
@@ -94,7 +95,7 @@ class ExtensionChannelManager:
         except asyncio.TimeoutError:
             pass
 
-    async def start_job(self, request_id: str, prompt: str, model: str) -> ExtensionJob:
+    async def start_job(self, request_id: str, prompt: str, model: str, mode: str = "fast") -> ExtensionJob:
         if not self.is_connected:
             raise ExtensionDisconnectedError()
 
@@ -115,7 +116,8 @@ class ExtensionChannelManager:
             "payload": {
                 "request_id": request_id,
                 "prompt": prompt,
-                "model": model
+                "model": model,
+                "mode": mode
             }
         }
         try:
@@ -187,7 +189,9 @@ class ExtensionChannelManager:
                 await job.stream_queue.put({
                     "type": "COMPLETE",
                     "full_text": full_text,
-                    "finish_reason": finish_reason
+                    "finish_reason": finish_reason,
+                    "model": payload.get("model"),
+                    "mode": payload.get("mode")
                 })
 
         elif msg_type == "JOB_ERROR":
@@ -202,6 +206,8 @@ class ExtensionChannelManager:
             elif code == "duck_auth_required":
                 self.auth_required = True
                 err = DuckAuthRequiredError(message)
+            elif code in ("duck_model_unavailable", "duck_mode_unavailable"):
+                err = ModelUnavailableError(message, code)
             elif code == "duck_ui_changed":
                 err = DuckUIChangedError(message)
             else:

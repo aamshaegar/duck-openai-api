@@ -3,7 +3,7 @@
  *
  * Runs inside Duck.ai tabs to control the visible UI:
  * - Checks and accepts onboarding / terms
- * - Verifies / selects GPT-6 Luna (with graceful fallback to default model)
+ * - Selects the requested model and mode (see model-picker.js)
  * - Guarantees fresh new chat sessions with zero prior context bleed
  * - Inputs conversation prompts using React 18 value tracker & native events
  * - Submits form and streams incremental deltas via MutationObserver
@@ -30,6 +30,7 @@
   }
 
   const { SELECTORS, queryFallback } = globalThis.DuckBridgeSelectors;
+  const { selectModel, selectMode } = globalThis.DuckBridgeModelPicker;
   const { answerToMarkdown, sourcesToMarkdown, stablePrefix, remainingText } = globalThis.DuckBridgeMarkdown;
 
   function isElementVisible(el) {
@@ -72,37 +73,6 @@
       rate_limited: rateLimited,
       active_job_id: currentActiveJob ? currentActiveJob.requestId : null
     };
-  }
-
-  // Ensure model selection (gracefully accepting active model if Luna is absent)
-  async function ensureModelSelected(targetModel = "gpt-6-luna") {
-    const pickerBtn = queryFallback(SELECTORS.modelPickerButton);
-    if (!pickerBtn) {
-      return true;
-    }
-
-    const currentLabel = (pickerBtn.textContent || "").trim();
-    if (currentLabel.toLowerCase().includes("luna") || currentLabel.toLowerCase().includes("gpt-6")) {
-      return true; // Already selected
-    }
-
-    // Open model selection menu
-    pickerBtn.click();
-    await new Promise(r => setTimeout(r, 350));
-
-    // Look for GPT-6 Luna row
-    const lunaOption = queryFallback(SELECTORS.modelOptionLuna);
-    if (lunaOption) {
-      lunaOption.click();
-      await new Promise(r => setTimeout(r, 350));
-      logDiag("Selected GPT-6 Luna model from menu");
-    } else {
-      // Close picker if not found; proceed with active model without breaking request
-      pickerBtn.click();
-      logDiag(`Target model option '${targetModel}' not visible in menu. Proceeding with active model: '${currentLabel}'`);
-    }
-
-    return true;
   }
 
   // Guarantee fresh new chat session with zero previous context
@@ -263,7 +233,7 @@
   }
 
   // Execute prompt job inside Duck.ai tab
-  async function executePromptJob(requestId, prompt, targetModel) {
+  async function executePromptJob(requestId, prompt, targetModel, targetMode) {
     // The backend runs one job at a time, so a new one means any older job was
     // abandoned. Give it a moment to wind down.
     if (currentActiveJob) currentActiveJob.cancelled = true;
@@ -310,8 +280,11 @@
         throw { code: "duck_rate_limited", message: "Duck.ai usage limit or cooldown banner is currently active." };
       }
 
-      // 3. Ensure target model (or default available model)
-      await ensureModelSelected(targetModel);
+      // 3. Select the requested model and mode
+      currentActiveJob.model = await selectModel(targetModel);
+      currentActiveJob.mode = await selectMode(targetMode);
+      logDiag(`Using model: ${currentActiveJob.model || "unknown"}, mode: ${currentActiveJob.mode || "none"}`);
+      if (currentActiveJob.cancelled) return;
 
       // 4. Locate chat input textarea
       logDiag("Locating prompt textarea...");
@@ -546,6 +519,8 @@
             payload: {
               request_id: requestId,
               full_text: seenText,
+              model: currentActiveJob?.model,
+              mode: currentActiveJob?.mode,
               finish_reason: "stop"
             }
           });
@@ -564,6 +539,8 @@
               payload: {
                 request_id: requestId,
                 full_text: seenText,
+                model: currentActiveJob?.model,
+                mode: currentActiveJob?.mode,
                 finish_reason: "length"
               }
             });
@@ -600,8 +577,8 @@
     }
 
     if (message.type === "EXECUTE_JOB") {
-      const { request_id, prompt, model } = message.payload;
-      executePromptJob(request_id, prompt, model);
+      const { request_id, prompt, model, mode } = message.payload;
+      executePromptJob(request_id, prompt, model, mode);
       sendResponse({ started: true });
       return true;
     }

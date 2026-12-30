@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Duck.ai GPT-6 Luna Bridge",
-  "version": "1.0.0",
-  "description": "Local OpenAI-compatible API bridge for Duck.ai free GPT-6 Luna model",
+  "name": "Duck.ai Bridge",
+  "version": "1.1.0",
+  "description": "Local OpenAI-compatible API bridge for Duck.ai chat models",
   "permissions": [
     "storage",
     "tabs",
@@ -24,6 +24,7 @@
       "js": [
         "src/shared/selectors.js",
         "src/content/markdown.js",
+        "src/content/model-picker.js",
         "src/content/duckai-automation.js"
       ],
       "run_at": "document_idle"

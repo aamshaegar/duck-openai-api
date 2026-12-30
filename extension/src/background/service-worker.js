@@ -99,6 +99,7 @@ async function ensureContentScriptInjected(tabId) {
         files: [
           'src/shared/selectors.js',
           'src/content/markdown.js',
+          'src/content/model-picker.js',
           'src/content/duckai-automation.js'
         ]
       });
@@ -272,7 +273,7 @@ async function handleBackendMessage(message) {
   }
 
   else if (type === "START_JOB") {
-    const { request_id, prompt, model } = payload;
+    const { request_id, prompt, model, mode } = payload;
     state.currentJobId = request_id;
     startKeepAlive();
     logDiag(`START_JOB received for ${request_id}`);
@@ -289,7 +290,7 @@ async function handleBackendMessage(message) {
       logDiag(`Dispatching EXECUTE_JOB to tab ${tab.id}`);
       await chrome.tabs.sendMessage(tab.id, {
         type: "EXECUTE_JOB",
-        payload: { request_id, prompt, model }
+        payload: { request_id, prompt, model, mode }
       });
 
     } catch (err) {

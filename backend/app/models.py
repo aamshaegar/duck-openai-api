@@ -34,6 +34,10 @@ class ModelCard(BaseModel):
     permission: List[Dict[str, Any]] = []
     root: Optional[str] = None
     parent: Optional[str] = None
+    name: Optional[str] = None
+    expected_cost: Optional[str] = None
+    plan: Optional[str] = None
+    mode: Optional[str] = None
 
 class ModelListResponse(BaseModel):
     object: str = "list"
@@ -52,6 +56,7 @@ class ChatCompletionRequest(BaseModel):
     model: str
     messages: List[ChatMessage]
     stream: Optional[bool] = False
+    stream_options: Optional[Dict[str, Any]] = None
     temperature: Optional[float] = None
     top_p: Optional[float] = None
     n: Optional[int] = 1
@@ -60,6 +65,7 @@ class ChatCompletionRequest(BaseModel):
     presence_penalty: Optional[float] = None
     frequency_penalty: Optional[float] = None
     user: Optional[str] = None
+    reasoning_effort: Optional[str] = None
 
     # Unsupported features that must be explicitly checked
     tools: Optional[List[Dict[str, Any]]] = None
@@ -85,6 +91,8 @@ class UsageInfo(BaseModel):
     prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
+    expected_cost: str = "unknown"  # Duck.ai's published cost level for the model
+    mode: Optional[str] = None  # None if the model has no modes
     is_estimated: bool = True
     estimation_note: str = "Estimated character count approximation (4 chars/token)"
 

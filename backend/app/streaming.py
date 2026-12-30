@@ -64,6 +64,17 @@ def make_tool_calls_chunk(completion_id: str, tool_calls: List[Dict[str, Any]], 
         }]
     }))
 
+def make_usage_chunk(completion_id: str, usage: Dict[str, Any], model: str) -> str:
+    """The extra last chunk OpenAI sends for stream_options.include_usage."""
+    return format_sse(json.dumps({
+        "id": completion_id,
+        "object": "chat.completion.chunk",
+        "created": int(time.time()),
+        "model": model,
+        "choices": [],
+        "usage": usage
+    }))
+
 def make_error_chunk(error: Dict[str, Any]) -> str:
     """Report a failure after streaming began, when the HTTP status is already sent."""
     return format_sse(json.dumps(error))

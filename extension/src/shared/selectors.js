@@ -13,12 +13,9 @@ globalThis.DuckBridgeSelectors = (() => {
       'button[aria-label*="model" i]',
       'button[aria-label*="Change default model" i]'
     ],
-    modelOptionLuna: [
-      '[data-testid="model-picker-row-gpt-6-luna"]',
-      '[role="menuitemradio"][data-testid*="gpt-6-luna"]',
-      '[role="menuitemradio"]:has(span:contains("GPT-6"))',
-      '[role="menuitemradio"]:has(span:contains("Luna"))',
-      '[role="menuitemradio"]'
+    // Missing on models without modes. The menu it opens has no test ids.
+    modeButton: [
+      'button[data-testid="duckai-reasoning-button"]'
     ],
     chatTextarea: [
       'textarea[name="user-prompt"]',

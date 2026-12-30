@@ -28,7 +28,7 @@ async def lifespan(app: FastAPI):
 
     # Startup banner
     logger.info("=" * 60)
-    logger.info("Duck.ai GPT-6 Luna -> OpenAI API Bridge Started")
+    logger.info("Duck.ai -> OpenAI API Bridge Started")
     logger.info("Bind Address       : http://%s:%d", settings.duck_bridge_host, settings.duck_bridge_port)
     logger.info("OpenAI Base URL    : http://%s:%d/v1", settings.duck_bridge_host, settings.duck_bridge_port)
     logger.info("API Key            : %s", settings.duck_bridge_api_key)
@@ -58,9 +58,9 @@ async def keepalive_pings():
             logger.debug("Ping error: %s", e)
 
 app = FastAPI(
-    title="Duck.ai GPT-6 Luna API Bridge",
+    title="Duck.ai API Bridge",
     version="1.0.0",
-    description="OpenAI-compatible local bridge for Duck.ai GPT-6 Luna model",
+    description="OpenAI-compatible local bridge for Duck.ai chat models",
     lifespan=lifespan
 )
 

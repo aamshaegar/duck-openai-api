@@ -26,7 +26,8 @@ class QueueManager:
     async def execute_job(
         self,
         prompt: str,
-        model: str
+        model: str,
+        mode: str = "fast"
     ) -> Tuple[str, ExtensionJob]:
         async with self._lock:
             if self._current_queue_depth >= self.settings.queue_max_size:
@@ -57,7 +58,8 @@ class QueueManager:
             job = await extension_channel.start_job(
                 request_id=request_id,
                 prompt=prompt,
-                model=model
+                model=model,
+                mode=mode
             )
             self._active_request_id = request_id
             return request_id, job

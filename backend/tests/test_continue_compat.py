@@ -57,7 +57,7 @@ def test_error_after_streaming_started_reaches_the_client():
 
 @pytest.fixture
 def queue(monkeypatch):
-    async def start_job(request_id, prompt, model):
+    async def start_job(request_id, prompt, model, mode):
         return object()
 
     async def connected(timeout):

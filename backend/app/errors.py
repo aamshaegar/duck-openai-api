@@ -1,4 +1,4 @@
-from typing import Optional, Any, Dict
+from typing import Optional, Any, Dict, Iterable
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 
@@ -41,10 +41,20 @@ class InvalidApiKeyError(BridgeError):
         )
 
 class UnsupportedModelError(BridgeError):
-    def __init__(self, model_id: str):
+    def __init__(self, model_id: str, supported: Iterable[str] = ()):
         super().__init__(
-            message=f"Model '{model_id}' is not supported. Supported models: 'gpt-6-luna', 'duck/gpt-6-luna'.",
+            message=f"Model '{model_id}' is not supported. Supported models: {', '.join(supported)}.",
             code="unsupported_model",
+            status_code=400,
+            param="model"
+        )
+
+class ModelUnavailableError(BridgeError):
+    def __init__(self, message: str = "Duck.ai does not offer this model in the open tab.",
+                 code: str = "duck_model_unavailable"):
+        super().__init__(
+            message=message,
+            code=code,
             status_code=400,
             param="model"
         )
@@ -52,7 +62,7 @@ class UnsupportedModelError(BridgeError):
 class UnsupportedFeatureError(BridgeError):
     def __init__(self, feature: str, details: str = ""):
         super().__init__(
-            message=f"Feature '{feature}' is not supported by Duck.ai GPT-6 Luna bridge. {details}".strip(),
+            message=f"Feature '{feature}' is not supported by the Duck.ai bridge. {details}".strip(),
             code="unsupported_feature",
             status_code=400,
             param=feature
