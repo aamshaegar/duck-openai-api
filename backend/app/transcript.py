@@ -166,16 +166,16 @@ def _agent_prompt(
         sections.append(f"### USER REQUEST ###\n{request}")
 
     if must_call:
-        closing = "Write the next action as a tool_call block."
+        closing = "Write the next actions as tool_call blocks."
     elif request:
         closing = (
             "No action has been performed for this request yet. If it involves the project, its files or a "
-            "command, write the first action as a tool_call block. Otherwise answer it directly."
+            "command, write every action you can already decide on as tool_call blocks. Otherwise answer it directly."
         )
     else:
         closing = (
-            "The outputs above are new. If the user's latest request is not finished, write the next action "
-            "as a tool_call block. If it is finished, say briefly what was done, in Markdown."
+            "The outputs above are new. If the user's latest request is not finished, write every "
+            "action you can now decide on as tool_call blocks. If it is finished, say briefly what was done, in Markdown."
         )
     sections.append(f"### YOUR REPLY ###\n{closing}")
     return "\n\n".join(sections)

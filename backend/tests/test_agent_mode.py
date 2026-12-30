@@ -5,7 +5,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app.agent_tools import ToolCallStream, parse_tool_calls, select_tools
+from backend.app.agent_tools import ToolCallStream, build_tool_instructions, parse_tool_calls, select_tools
 from backend.app.main import app
 from backend.app.models import ChatMessage
 from backend.app.transcript import convert_messages_to_prompt
@@ -68,6 +68,33 @@ def test_several_calls_and_code_containing_fences():
     assert json.loads(calls[1]["function"]["arguments"])["filepath"] == "```js\nx\n```"
 
 
+@pytest.mark.parametrize("body", [
+    '[{"name": "read_file", "arguments": {"filepath": "a.py"}}, {"name": "read_file", "arguments": {"filepath": "b.py"}}]',
+    '{"name": "read_file", "arguments": {"filepath": "a.py"}}\n{"name": "read_file", "arguments": {"filepath": "b.py"}}',
+])
+@pytest.mark.parametrize("size", [1, 500])
+def test_several_requests_in_one_block(body, size):
+    early, text, calls = stream(f"```tool_call\n{body}\n```", size)
+    assert early == text == ""
+    assert [json.loads(c["function"]["arguments"])["filepath"] for c in calls] == ["a.py", "b.py"]
+
+
+@pytest.mark.parametrize("body", [
+    "[]",
+    '[{"name": "read_file", "arguments": {}}, {"name": "delete_everything", "arguments": {}}]',
+    '{"name": "read_file", "arguments": {}}\n{"name": "read_file", "argum',
+])
+def test_one_bad_request_in_a_block_stops_them_all(body):
+    block = f"```tool_call\n{body}\n```"
+    assert parse_tool_calls(block, FUNCTIONS) == (block, [])
+
+
+def test_instructions_ask_to_combine_only_independent_actions():
+    rules = build_tool_instructions(FUNCTIONS)
+    assert "as few replies as you can" in rules
+    assert "change before you test" in rules
+
+
 def test_tool_choice():
     assert select_tools(TOOLS, "none") == []
     assert select_tools(TOOLS, {"type": "function", "function": {"name": "other"}}) == []
@@ -89,7 +116,7 @@ def test_history_includes_calls_and_results():
     prompt = convert_messages_to_prompt(conversation("print(1)"), tool_instructions="TOOLS HERE")
     assert "TOOLS HERE" in prompt and CALL in prompt
     assert "Output of read_file:\nprint(1)" in prompt
-    assert "write the next action" in prompt
+    assert "write every action you can now decide on" in prompt
 
 
 def test_long_conversation_shortens_old_results_but_keeps_the_new_one():
