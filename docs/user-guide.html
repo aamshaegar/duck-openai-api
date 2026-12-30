@@ -39,7 +39,7 @@ EXTENSION_AUTH_SECRET=choose-another-long-random-secret</code></pre>
 <li>Open the extension's <b>Settings</b>, enter your <code>EXTENSION_AUTH_SECRET</code>, and click <b>Save Settings</b>.</li></ol>
 <h3>Start it</h3>
 <ol><li>In the project folder, run <code>make run</code>. The first start also installs what it needs. Leave this terminal open.</li>
-<li>Open <code>https://duck.ai</code>, accept the terms if asked, and select <b>GPT-6 Luna</b>. Leave the tab open.</li>
+<li>Open <code>https://duck.ai</code>, and accept the terms if asked. Leave the tab open. The bridge selects the model for you.</li>
 <li>Check that everything is connected:</li></ol>
 <pre><code>curl http://127.0.0.1:8787/healthz</code></pre>
 <p>Look for <code>"current_state":"ready"</code>. You need the bridge running and the tab open whenever you use this model.</p>
@@ -69,6 +69,15 @@ context:
   - provider: problems</code></pre>
 <p><code>useResponsesApi: false</code> is required. Without it, Continue shows <code>{"detail":"Not Found"}</code>. The <code>context</code> list sets what you can attach by typing <kbd>@</kbd>.</p>
 <p>Save the file, press <kbd>Ctrl+Shift+P</kbd> and run <b>Developer: Reload Window</b>. In Continue, select <b>Duck.ai GPT-6 Luna</b> and <b>Chat</b> mode.</p>
+<h3>Add more models and modes</h3>
+<p>Repeat the <code>- name:</code> block with another <code>name</code> and one of these as <code>model</code>. The cost is how fast it uses up your Duck.ai limit.</p>
+<table><tr><th>Model</th><th>Expected cost</th></tr>
+<tr><td><code>gpt-6-luna</code>, <code>mistral-small-4</code>, <code>gpt-oss-120b</code>, <code>gemma-4-31b</code></td><td>Extra low</td></tr>
+<tr><td><code>gpt-5.4-mini</code></td><td>Low</td></tr>
+<tr><td><code>claude-haiku-5-5</code></td><td>Medium</td></tr>
+<tr><td><code>duck-selected</code></td><td>That of the model selected in the Duck.ai tab</td></tr></table>
+<p>The bridge uses <b>Fast</b> mode by default. For complex problems, add <code>:reasoning</code> to the name, such as <code>gpt-6-luna:reasoning</code>. It reaches the limit 2-5x sooner. Mistral and gpt-oss have no modes.</p>
+<div class="note"><b>Use less of your limit:</b> stay in Fast mode, and start a new chat when you change topic. The whole conversation is sent with every message, so long chats cost more. Run <code>make usage</code> in the project folder to see the tokens and expected cost of each request.</div>
 
 <h2>4. Let Continue read your files and write code</h2>
 <p>In Chat mode, Continue sees only what you attach. Open your project with <b>File → Open Folder</b>, then use one of these methods.</p>
@@ -86,7 +95,7 @@ context:
 <tr><td>Accept / reject one change</td><td><kbd>Ctrl+Alt+Y</kbd> / <kbd>Ctrl+Alt+N</kbd></td></tr></table>
 <h3>Let it find and edit files by itself (Agent mode)</h3>
 <p>In <b>Agent</b> mode, the model can open files, create them and run commands. <b>Plan</b> mode is similar but read-only. You can use the bridge, or an LM Studio model that supports tools (section 5).</p>
-<ol><li>Stop the bridge with <kbd>Ctrl+C</kbd> and start it with <code>make agent</code>.</li><li>In Continue, switch from <b>Chat</b> to <b>Agent</b>.</li><li>Describe one small task, and name the files.</li><li>Read each edit or command Continue asks about, then accept or reject it.</li></ol>
+<ol><li>Stop the bridge with <kbd>Ctrl+C</kbd> and start it with <code>make agent</code>.</li><li>In Continue, switch from <b>Chat</b> to <b>Agent</b>.</li><li>Describe one small task, and name every file involved. This lets the model read them together and use fewer requests.</li><li>Read each edit or command Continue asks about, then accept or reject it.</li></ol>
 <p>Each step uses one Duck.ai request, so a task often takes 4 to 10 requests and a minute or more. Keep edits and commands on <b>Ask First</b> in Continue's <b>Tools</b> settings.</p>
 <div class="note"><b>Before you accept code:</b> read it, run it, and save your work in Git first so you can undo changes. Do not attach files containing passwords or keys when using Duck.ai.</div>
 

@@ -1,6 +1,6 @@
 # System Architecture
 
-The Duck.ai GPT-6 Luna Bridge consists of two independently runnable, loosely coupled components communicating exclusively over local loopback (`127.0.0.1`).
+The Duck.ai Bridge consists of two independently runnable, loosely coupled components communicating exclusively over local loopback (`127.0.0.1`).
 
 ```
 +---------------------------+
@@ -22,7 +22,7 @@ The Duck.ai GPT-6 Luna Bridge consists of two independently runnable, loosely co
 |  Component A: Chrome Manifest V3 Extension            |
 |  - Service Worker: Tab Lifecycle & Job Router         |
 |  - Content Script: DOM Automation on duck.ai          |
-|  - Model Verifier: Ensured "GPT-6 Luna" active        |
+|  - Model Verifier: Ensures requested model is active  |
 |  - MutationObserver: Incremental text delta streamer  |
 |  - Status & Diagnostics Popup UI                      |
 +---------------------------+---------------------------+
@@ -31,7 +31,7 @@ The Duck.ai GPT-6 Luna Bridge consists of two independently runnable, loosely co
 +-------------------------------------------------------+
 |  Duck.ai Browser Tab (User-Authenticated)             |
 |  - Privacy-preserving Zero-Retention LLM              |
-|  - Free GPT-6 Luna Model                              |
+|  - Selected chat model                                |
 +-------------------------------------------------------+
 ```
 
@@ -43,7 +43,7 @@ The Duck.ai GPT-6 Luna Bridge consists of two independently runnable, loosely co
 - **Lifecycle Management**: The background service worker monitors the existence of Duck.ai tabs (`https://duck.ai/*` or `https://duckduckgo.com/aichat*`).
 - **Authenticated Channel**: Maintains a resilient WebSocket connection with exponential backoff to `ws://127.0.0.1:8787/ws/extension?token=...`.
 - **DOM Automation**:
-  1. Inspects active model. If not GPT-6 Luna, clicks picker and selects `[data-testid="model-picker-row-gpt-6-luna"]`.
+  1. Opens the picker, selects `[data-testid="model-picker-row-<model>"]` and confirms it is checked. Does the same for the mode, which is Fast by default. Fails if either is unavailable.
   2. Creates a clean new chat for request isolation.
   3. Fills prompt into `textarea[name="user-prompt"]` and clicks submit.
   4. Attaches a `MutationObserver` to `[data-activeresponse="true"]` to stream incremental deltas.
@@ -60,11 +60,13 @@ The Duck.ai GPT-6 Luna Bridge consists of two independently runnable, loosely co
 - **API Authentication**: Requires `Authorization: Bearer <DUCK_BRIDGE_API_KEY>`.
 - **OpenAI Compliance**:
   - `GET /healthz`: Detailed diagnostic health state.
-  - `GET /v1/models`: Standard model list exposing `gpt-6-luna` and `duck/gpt-6-luna`.
+  - `GET /v1/models`: Standard model list with the expected cost of each model.
+  - `GET /v1/usage`: Today's requests, estimated tokens and expected cost, in total, by model and for each recent request.
   - `POST /v1/chat/completions`: Supports streaming (`stream: true`) and non-streaming.
 - **Request Queue Manager**: Bounded FIFO queue with `asyncio.Semaphore(1)` ensuring safe, sequential browser execution without prompt cross-contamination.
 - **Transcript Serializer**: Merges multi-turn OpenAI messages (system instructions, user messages, assistant responses) into a unified context prompt for Duck.ai's single-turn input.
-- **Agent Mode** (`agent_tools.py`, off by default): Describes the client's tools in the prompt and converts the model's `tool_call` blocks to OpenAI tool calls. The client runs the tools; the backend never does.
+- **Model Catalog** (`model_catalog.py`): Maps API model names to Duck.ai's, with each model's modes and published cost level, and keeps today's usage in memory.
+- **Agent Mode** (`agent_tools.py`, off by default): Describes the client's tools in the prompt and converts the model's `tool_call` blocks to OpenAI tool calls. Asks for independent actions to be combined in one reply, to use fewer requests. The client runs the tools; the backend never does.
 
 ---
 
@@ -76,7 +78,7 @@ All communication between the backend and extension is structured JSON:
 
 | Type | Payload | Description |
 |---|---|---|
-| `START_JOB` | `{ request_id, prompt, model }` | Dispatches a prompt execution to the active tab. |
+| `START_JOB` | `{ request_id, prompt, model, mode }` | Dispatches a prompt execution to the active tab. |
 | `CANCEL_JOB` | `{ request_id }` | Aborts ongoing generation and clicks stop. |
 | `PING` | `{ timestamp }` | Liveness heartbeat check. |
 

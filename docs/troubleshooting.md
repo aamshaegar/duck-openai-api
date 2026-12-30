@@ -1,6 +1,6 @@
 # Troubleshooting Guide
 
-This guide helps diagnose and resolve common issues with the Duck.ai GPT-6 Luna Bridge.
+This guide helps diagnose and resolve common issues with the Duck.ai Bridge.
 
 ---
 
@@ -70,12 +70,12 @@ This guide helps diagnose and resolve common issues with the Duck.ai GPT-6 Luna 
 ## 5. `duck_ui_changed` (HTTP 502)
 
 ### Symptoms
-- Requests fail with `duck_ui_changed` ("Model picker button not found" or "Could not find prompt textarea").
+- Requests fail with `duck_ui_changed` ("Could not open Duck.ai's model picker", "Duck.ai did not switch to ..." or "Could not find prompt textarea").
 
 ### Resolution Steps
 1. In the extension popup, click **Diagnostics** to view the current DOM inspection snapshot.
 2. Check if Duck.ai updated its website layout or class names.
-3. All DOM selectors are centralized in `extension/src/shared/selectors.js`.
+3. DOM selectors are in `extension/src/shared/selectors.js`. Model and mode selection is in `extension/src/content/model-picker.js`.
 4. Update the selector list in `selectors.js` and reload the unpacked extension in `chrome://extensions`.
 
 ---
@@ -89,3 +89,27 @@ This guide helps diagnose and resolve common issues with the Duck.ai GPT-6 Luna 
 - To use tools, such as Continue's Agent mode, start the bridge with `make agent` or set `AGENT_MODE=true` in `.env`.
 - Otherwise, use your client's chat mode.
 - Older `functions` requests and JSON Schema outputs are not supported in either mode.
+
+---
+
+## 7. `duck_model_unavailable` or `duck_mode_unavailable` (HTTP 400)
+
+### Symptoms
+- Client receives `Duck.ai does not offer '...' in this tab` or `Duck.ai does not offer '...' mode`.
+
+### Explanation
+- The bridge never answers with a different model or a costlier mode than the one requested.
+- Some models need Duck.ai Plus or Pro, and `:extended` needs Pro. Mistral and gpt-oss have no modes.
+
+### Resolution Steps
+- Use one of the models listed in the error, or remove `:reasoning` or `:extended` from the model name.
+- If the model is missing after an update of Duck.ai, its name may have changed. Update `backend/app/model_catalog.py`, or select the model in the tab and use `duck-selected`.
+
+---
+
+## 8. The Daily Limit Is Reached Too Soon
+
+- Run `make usage` to see the tokens and expected cost of each request today.
+- Use an extra low cost model in Fast mode, which is the default.
+- Start a new chat when you change topic. The whole conversation is sent with every message.
+- In Agent mode, give one task at a time and name every file involved. Use Chat mode for questions.

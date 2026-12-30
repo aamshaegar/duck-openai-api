@@ -1,6 +1,6 @@
 # Duck.ai Bridge for Continue
 
-Use **GPT-6 Luna** from [Duck.ai](https://duck.ai) inside your code editor, through the [Continue](https://github.com/continuedev/continue) extension.
+Use the chat models from [Duck.ai](https://duck.ai), such as GPT-6 Luna and Claude Haiku, inside your code editor, through the [Continue](https://github.com/continuedev/continue) extension.
 
 The bridge runs on your computer and offers a standard OpenAI-compatible API, so other clients that speak it work too, such as [9Router](docs/9router-setup.md).
 
@@ -36,7 +36,7 @@ Browser extension  ──►  Duck.ai tab
 | **What it does** | Answers questions and writes code for you to apply | Finds, reads, creates and edits files, and runs commands |
 | **What it sees** | Only what you attach with `@` | Any project file it asks to read |
 | **Mode to pick in Continue** | Chat | Agent, or Plan for read-only |
-| **Duck.ai requests used** | One per message | One per step, often 4 to 10 per task |
+| **Duck.ai requests used** | One per message | One per step. Several actions can share a step |
 
 `make agent` also handles Chat, so you can leave it running for both.
 
@@ -90,7 +90,7 @@ Load only one version of this extension. Two at once keep disconnecting each oth
    make agent    # chat and agent
    ```
 
-2. Open <https://duck.ai>, accept the terms if asked, and select **GPT-6 Luna**. Leave the tab open.
+2. Open <https://duck.ai>, and accept the terms if asked. Leave the tab open. The bridge selects the model for you.
 3. Check the connection from another terminal:
 
    ```bash
@@ -131,6 +131,8 @@ To stop the bridge, press `Ctrl+C` in its terminal.
    ```
 
    `useResponsesApi: false` is required. Without it, Continue shows `{"detail":"Not Found"}`.
+
+   To choose between models in Continue, repeat the `- name:` block with another `name` and a `model` from [Models and expected cost](#models-and-expected-cost). Add `:reasoning` to a model for a [Reasoning mode](#modes) entry.
 
 3. Press `Ctrl+Shift+P` and run **Developer: Reload Window**.
 4. In Continue's settings, turn off **Enable Session Titles**. It sends an extra Duck.ai request to name each chat.
@@ -178,7 +180,7 @@ Select **Chat** under Continue's message box.
 
 ### Get better results
 
-- Give one small task at a time, and name the files involved.
+- Give one small task at a time, and name every file involved, so the model can read them all in one request.
 - Start a new chat for each task. Long chats run into the size limit.
 - If it says it can't access your files, send the message again or name the file.
 - In Continue's **Tools** settings, exclude tools you don't need. Their descriptions use up space in every request.
@@ -197,6 +199,8 @@ Duck.ai has no tool support, so the bridge adds it:
 2. The model replies with a request, such as "read `cart.py`".
 3. The bridge checks it and passes it to Continue as a normal OpenAI tool call. Incomplete requests and unknown tools are shown as text and never run.
 4. Continue asks you if needed, runs the tool and sends back the result. This repeats until the task is done.
+
+To use fewer Duck.ai requests, the bridge asks the model to combine actions that don't depend on each other, such as reading several files. An edit and the test that checks it stay in separate steps, because Continue may run combined actions at the same time. The bridge's terminal shows how many actions each reply asked for, and `GET /v1/usage` shows the requests used today.
 
 The bridge never touches your files or runs commands itself. It depends on the model following a text format, so it is less reliable than a model with built-in tool support.
 
@@ -218,6 +222,61 @@ Set these in `.env`, then restart the bridge.
 | `QUEUE_MAX_SIZE` | `50` | Most requests that can wait in line |
 | `STRICT_COMPATIBILITY_MODE` | `true` | Reject settings Duck.ai can't apply, such as temperature. Use `false` if a client always sends them |
 
+### Models and expected cost
+
+| `model` | Expected cost | Duck.ai plan |
+|---|---|---|
+| `gpt-6-luna` | Extra low | Free |
+| `mistral-small-4` | Extra low | Free |
+| `gpt-oss-120b` | Extra low | Free |
+| `gemma-4-31b` | Extra low | Free |
+| `gpt-5.4-mini` | Low | Free |
+| `claude-haiku-5-5` | Medium | Free |
+| `gpt-6.1-terra` | High | Plus |
+| `claude-sonnet-5-5` | High | Plus |
+| `claude-opus-5-5` | Extra high | Pro |
+| `gpt-6.2-sol` | Extra high | Pro |
+| `duck-selected` | That of the model used | Any |
+
+`duck-selected` uses whichever model is selected in the Duck.ai tab. For the others, the bridge selects the model in the tab, and returns an error if it isn't available rather than using a different one.
+
+### Modes
+
+The bridge always uses **Fast** mode unless a request asks for more, even if the Duck.ai tab was left on another mode. To choose a mode, add it to the model name:
+
+| Example | Mode | Expected cost |
+|---|---|---|
+| `gpt-6-luna` | Fast | As in the table above |
+| `gpt-6-luna:reasoning` | Reasoning | Reaches the limit 2-5x sooner, according to Duck.ai |
+| `gpt-5.4-mini:extended` | Extended reasoning | 2-5x or more. Needs Duck.ai Pro |
+
+- `:reasoning` works with Luna, Gemma, GPT-5.4 mini, Haiku, Terra, Sonnet, Opus, Sol and `duck-selected`. Mistral and gpt-oss have no modes.
+- `:extended` works with GPT-5.4 mini, Terra, Opus and Sol.
+- Clients can send OpenAI's `reasoning_effort` instead: `none` or `minimal` is Fast, `low` or `medium` is Reasoning, and `high` is Extended.
+
+### Use less of your limit
+
+- Stay in Fast mode, and save Reasoning for complex problems.
+- Start a new chat when you change topic. Continue sends the whole conversation with every message, so long chats cost more. The bridge's terminal reminds you when a chat gets long.
+
+### Tokens and cost of each request
+
+Run this while the bridge is running to see today's requests, with the tokens sent and received and the expected cost of each:
+
+```bash
+make usage
+```
+
+The cost is how fast a model uses up your Duck.ai allowance, [as published by DuckDuckGo](https://duckduckgo.com/duckduckgo-help-pages/choosing-the-best-model-for-my-duckai-chat). It is a level, not a price, and long conversations cost more. Cost and tokens also appear in:
+
+- the bridge's terminal, after each answer
+- `usage` in each API response. When streaming, set `"stream_options": {"include_usage": true}`, as Continue does
+- `GET /v1/usage`, with totals by model and cost level, and the last 100 requests under `recent`. Each has the same `id` as its API response. It starts again at midnight UTC and when the bridge restarts
+
+Continue has its own counter in its settings, under **Token usage**, by day and by model. It counts tokens itself, so its numbers differ from the bridge's, which also include the instructions the bridge adds. Both are estimates: Duck.ai doesn't report real token counts.
+
+Duck.ai doesn't publish its daily limit, so the bridge can't tell how much is left.
+
 ## 8. Troubleshooting
 
 | What you see | What to do |
@@ -229,6 +288,8 @@ Set these in `.env`, then restart the bridge.
 | 503, no active Duck.ai tab | Open <https://duck.ai> and leave it open |
 | 400, tools not supported | Restart with `make agent`, or switch Continue to **Chat** |
 | 400, exceeds maximum allowed limit | Start a new chat, or attach fewer files |
+| 400, Duck.ai does not offer this model | Choose one of the models listed in the error, or check your Duck.ai plan |
+| 400, no such mode | The model or your Duck.ai plan lacks that mode. Remove `:reasoning` or `:extended` from the model name |
 | 429, usage limit | Wait for Duck.ai's daily reset, or use another model |
 | A `tool_call` block appears as text | The model wrote an invalid request. Send the message again |
 | Links, lists or code look wrong | Reload the extension in `chrome://extensions` and refresh the Duck.ai tab. Old messages keep their old formatting |
@@ -258,6 +319,9 @@ More detail: [docs/troubleshooting.md](docs/troubleshooting.md).
 ```bash
 export KEY=YOUR_DUCK_BRIDGE_API_KEY
 
+# Today's requests and expected cost
+curl http://127.0.0.1:8787/v1/usage -H "Authorization: Bearer $KEY"
+
 # List models
 curl http://127.0.0.1:8787/v1/models -H "Authorization: Bearer $KEY"
 
@@ -281,11 +345,14 @@ Run `make run` once first, to create the Python environment. The formatting test
 |---|---|
 | `backend/app/openai_api.py` | API endpoints |
 | `backend/app/agent_tools.py` | Agent mode: tool instructions and parsing |
+| `scripts/usage.py` | Prints today's usage for `make usage` |
+| `backend/app/model_catalog.py` | Models, their expected cost and today's usage |
 | `backend/app/transcript.py` | Turns a conversation into one prompt |
 | `backend/app/queue_manager.py` | Runs one request at a time |
 | `backend/app/extension_channel.py` | Connection to the browser extension |
 | `extension/src/content/markdown.js` | Converts Duck.ai's page to Markdown |
 | `extension/src/content/duckai-automation.js` | Types prompts and streams answers |
+| `extension/src/content/model-picker.js` | Selects the model and confirms it |
 | `extension/src/shared/selectors.js` | Page elements to update if Duck.ai changes |
 
 See [docs/architecture.md](docs/architecture.md) for the design.

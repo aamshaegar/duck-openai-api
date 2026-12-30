@@ -1,6 +1,6 @@
 # Security and Privacy Architecture
 
-This document outlines the security controls, data handling, and threat model of the Duck.ai GPT-6 Luna Bridge.
+This document outlines the security controls, data handling, and threat model of the Duck.ai Bridge.
 
 ---
 

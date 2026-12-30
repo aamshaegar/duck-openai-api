@@ -1,6 +1,6 @@
 # 9Router Custom Provider Setup Guide
 
-This guide describes how to register the local Duck.ai GPT-6 Luna Bridge as an OpenAI-compatible custom provider in **9Router (v0.5.x+)**.
+This guide describes how to register the local Duck.ai Bridge as an OpenAI-compatible custom provider in **9Router (v0.5.x+)**.
 
 ---
 
@@ -14,7 +14,7 @@ curl -s http://127.0.0.1:8787/v1/models \
   -H "Authorization: Bearer YOUR_DUCK_BRIDGE_API_KEY"
 ```
 
-Expected response:
+Expected response (shortened; the full list has every model and mode):
 ```json
 {
   "object": "list",
@@ -22,12 +22,16 @@ Expected response:
     {
       "id": "gpt-6-luna",
       "object": "model",
-      "owned_by": "duck.ai"
+      "owned_by": "duck.ai",
+      "expected_cost": "extra low",
+      "mode": "fast"
     },
     {
-      "id": "duck/gpt-6-luna",
+      "id": "gpt-6-luna:reasoning",
       "object": "model",
-      "owned_by": "duck.ai"
+      "owned_by": "duck.ai",
+      "expected_cost": "extra low, 2-5x for reasoning",
+      "mode": "reasoning"
     }
   ]
 }
@@ -76,14 +80,14 @@ curl -N http://127.0.0.1:8787/v1/chat/completions \
 1. In the sidebar or top navigation, click on **Providers** (or **Provider Nodes**).
 2. Click **+ Add Provider** and choose **OpenAI Compatible**.
 3. Fill in the provider settings:
-   - **Provider Name**: `Duck.ai GPT-6 Luna`
+   - **Provider Name**: `Duck.ai`
    - **Base URL**: `http://127.0.0.1:8787/v1`
    - **API Type**: `chat`
    - **Prefix**: `sk-duck` (or default)
 4. Click **Save** or **Create Provider**.
 
 ### Step 3: Add Connection / Account Credentials
-1. Click into the newly created `Duck.ai GPT-6 Luna` provider node.
+1. Click into the newly created `Duck.ai` provider node.
 2. Under **Connections / Accounts**, click **Add Connection**.
 3. Enter:
    - **Account Name**: `Local Bridge Account`
@@ -94,13 +98,13 @@ curl -N http://127.0.0.1:8787/v1/chat/completions \
 1. In the Models section of the custom provider, add:
    - **Model ID**: `gpt-6-luna`
    - **Display Name**: `GPT-6 Luna (Duck.ai)`
-2. (Optional alias): `duck/gpt-6-luna`
+2. Repeat for any other model, such as `claude-haiku-5-5`, or `gpt-6-luna:reasoning` for Reasoning mode. The README lists them all under "Models and expected cost".
 
 ---
 
 ## 3. Using with Client Tools via 9Router
 
-Once configured in 9Router, any AI client connected to 9Router can use `gpt-6-luna`:
+Once configured in 9Router, any AI client connected to 9Router can use the models you added:
 
 ### OpenAI SDK / Generic Client:
 - **Base URL**: `http://127.0.0.1:20128/v1`
